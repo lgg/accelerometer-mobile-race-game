@@ -89,3 +89,21 @@ test('capacity rejection is terminal even when the network service disconnects l
   const count=s.transport.pairs.length;s.transport.peers[5].outage();s.clock.advance(200000);assert.equal(s.transport.pairs.length,count);assert(phones[4].get('connection-status').textContent.includes('Room is full'));
   phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('explicit offline does not burn channel retries and online rejoins with same score',async()=>{
+  const s=await setup();const phone=await join(s,false);s.host.get('start').onclick();s.clock.advance(3500);
+  phone.get('boost').onclick();s.clock.advance(300);const lane=()=>s.host.get('lanes').children[0].children[0].children[1].textContent;
+  assert.equal(lane(),'2 / 100');const attempts=s.transport.pairs.length;
+  phone.listeners.get('offline')();s.transport.peers[1].outage();s.clock.advance(35000);
+  assert.equal(s.transport.pairs.length,attempts);assert(phone.get('boost').disabled);assert(phone.get('connection-status').textContent.includes('offline'));
+  phone.listeners.get('online')();s.clock.advance(10000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert.equal(lane(),'2 / 100');assert(!phone.get('boost').disabled);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('wrong player identity cannot confirm a new registration and abandoned lobby slot is freed',async()=>{
+  const s=await setup();const peer=s.transport.relay({room:s.room,host:false});s.clock.advance(2);
+  const c=peer.connect(s.room);c.on('open',()=>c.send({type:'hello',token:'a'.repeat(32),name:'Unconfirmed',version:modules.PROTOCOL_VERSION,attempt:1}));
+  c.on('data',msg=>{if(msg.type==='welcome')c.send({type:'heartbeat',id:'f'.repeat(32)});});
+  s.clock.advance(100);assert(s.host.get('start').disabled);assert.equal(s.host.get('lanes').children.length,1);
+  c.close();s.clock.advance(100);assert.equal(s.host.get('lanes').children.length,0);assert(s.host.get('start').disabled);
+  peer.destroy();s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});

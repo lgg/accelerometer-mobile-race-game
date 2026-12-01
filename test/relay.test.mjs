@@ -135,3 +135,27 @@ test('reliable backlog forces a clean reconnect and does not grow without bound'
     assert(next.send({type:'hello',n:65}));
   }finally{host.destroy();phone.destroy();}
 });
+
+test('oldest unacknowledged packet times out despite newer acknowledgements',async()=>{
+  const room='mr-r-'+'2'.repeat(32),clients=[];let time=0,timerId=0;const timers=new Map();
+  const ackClock={now:()=>time,setTimeout(fn,delay){timers.set(++timerId,{fn,at:time+delay});return timerId;},clearTimeout(id){timers.delete(id);}};
+  const advance=ms=>{time+=ms;for(const [id,t] of [...timers])if(t.at<=time){timers.delete(id);t.fn();}};
+  class Client{
+    constructor(){this.handlers=new Map();this.connected=false;this.publishes=0;}
+    on(n,fn){if(!this.handlers.has(n))this.handlers.set(n,[]);this.handlers.get(n).push(fn);}
+    emit(n,...args){for(const fn of this.handlers.get(n)||[])fn(...args);}
+    subscribe(topic,opts,cb){this.topic=topic;cb(null,[{qos:1}]);}
+    publish(topic,payload,opts,callback){this.publishes++;for(const c of clients)if(c.connected&&c.topic===topic)c.emit('message',topic,payload);if(!this.skipNext)callback?.();else this.skipNext=false;}
+    end(){this.connected=false;this.emit('close');}
+  }
+  const mqtt={connect(){const client=new Client();clients.push(client);queueMicrotask(()=>{client.connected=true;client.emit('connect');});return client;}};
+  const host=createRelayPeer({room,host:true,mqtt,webcrypto,ackClock}),phone=createRelayPeer({room,host:false,mqtt,webcrypto,ackClock});
+  const wait=async predicate=>{const deadline=Date.now()+5000;while(!predicate()){if(Date.now()>deadline)throw Error('timed out');await new Promise(resolve=>setTimeout(resolve,10));}};
+  try{
+    await wait(()=>!host.disconnected&&!phone.disconnected);const c=phone.connect(room);await wait(()=>c.open);const old=clients.find(c=>c.topic.endsWith('/'+phone.id));
+    const count=old.publishes;old.skipNext=true;assert(c.send({type:'hello',n:1}));await wait(()=>old.publishes===count+1);
+    advance(10000);assert(c.send({type:'hello',n:2}));await wait(()=>old.publishes===count+2);assert(!phone.disconnected);
+    advance(9999);assert(!phone.disconnected);advance(1);assert(phone.disconnected);assert(!c.open);
+    phone.reconnect();await wait(()=>!phone.disconnected);const next=phone.connect(room);await wait(()=>next.open);assert(next.send({type:'hello',n:3}));
+  }finally{host.destroy();phone.destroy();}
+});

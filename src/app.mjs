@@ -153,7 +153,7 @@ function boot(){
   }
   function revalidate(s){
     if(!active(s)||s.rejected||s.exhausted||s.offline)return;
-    if(s.mode==="host"){s.hostResumeUntil=now()+RESUME_TIMEOUT;if(s.race)publish(s);if(s.peer?.disconnected)retrySignal(s);return;}
+    if(s.mode==="host"){s.hostResumeUntil=now()+RESUME_TIMEOUT;if(s.race)publish(s);if(s.peer?.disconnected)retrySignal(s);else if(s.race&&s.peer&&!s.peer.destroyed)$("network-status").textContent=s.compat?"Room online · encrypted experimental WebSocket relay.":"Room online · direct WebRTC connection when possible.";return;}
     if(s.mode!=="join")return;
     if(s.peer?.disconnected)retrySignal(s);
     if(!s.conn){s.reconnectNow?.();return;}
@@ -296,7 +296,7 @@ function boot(){
     function connect(){
       if(!active(s)||s.offline||s.peer.destroyed||s.peer.disconnected||s.conn||s.rejected||s.exhausted)return;
       clearTimeout(s.retry);clearInterval(s.helloTimer);s.ready=false;s.pendingId=null;s.receivedRevision=0;s.awaitingFresh=false;s.syncToken=null;s.canMove=false;$("controller-title").textContent="Connecting…";$("boost").disabled=true;
-      let c;try{c=s.peer.connect(room,{reliable:true,serialization:"json"});}catch{}if(!c){s.attempt++;if(s.attempt>=MAX_ATTEMPTS){s.exhausted=true;$("connection-status").textContent="Unable to open a connection. Create a fresh room.";return;}$("connection-status").textContent="Transport unavailable. Retrying…";s.retry=setTimeout(connect,2500);return;}s.conn=c;s.connections.add(c);const attempt=s.connectionAttempt=(s.connectionAttempt||0)+1;
+      let c;try{c=s.peer.connect(room,{reliable:true,serialization:"json"});}catch{}if(!c){s.attempt++;if(s.attempt>=MAX_ATTEMPTS){s.exhausted=true;clearInterval(s.heartbeat);clearInterval(s.watchdog);try{s.peer.destroy();}catch{}$("connection-status").textContent="Unable to open a connection. Create a fresh room.";return;}$("connection-status").textContent="Transport unavailable. Retrying…";s.retry=setTimeout(connect,2500);return;}s.conn=c;s.connections.add(c);const attempt=s.connectionAttempt=(s.connectionAttempt||0)+1;
       const current=()=>active(s)&&s.conn===c;
       const report=message=>{if(current())$("join-diagnostics").textContent=message;};
       const diagnostic=monitorConnection(c,report);

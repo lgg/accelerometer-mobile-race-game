@@ -81,3 +81,5 @@ Foreground resynchronization uses a fresh random challenge echoed by the host. A
 ## v1.0.8
 
 Explicit offline events stop channel retry budgets until the browser comes online, then establish a fresh channel. Registration heartbeats include the assigned player ID (protocol v4). Unconfirmed new lobby reservations are removed when the channel closes. The relay watchdog measures the age of the oldest unacknowledged reliable packet, and encryption/decryption queues are isolated by broker connection generation. Use fresh rooms and the same version on every device.
+
+The reliable acknowledgement watchdog uses a monotonic clock. A later successful acknowledgement cannot extend the oldest outstanding packet's deadline.
