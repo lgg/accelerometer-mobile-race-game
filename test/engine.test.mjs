@@ -45,3 +45,8 @@ test('blank nicknames select distinct racing names without changing explicit nam
   const names=r.snapshot(0).players.map(p=>p.name);assert.equal(names[0],RACER_NAMES[0]);assert.equal(names[1],RACER_NAMES[1]);assert.equal(names[2],'Custom');assert.equal(names[3],'Racer');assert(RACER_NAMES.every(n=>n.length<=24));assert.equal(randomRacerName([RACER_NAMES[0].toLowerCase()],()=>0),RACER_NAMES[1]);
   r.connection('a',false,{preserve:true});r.connection('a',true);assert.equal(r.snapshot(0).players[0].name,names[0]);
 });
+
+test('all supported capacities use unique colors and preserve full-room reservations',()=>{
+  for(const maxPlayers of [4,8,12,16]){const r=createRace({maxPlayers,allowReconnect:true});for(let i=0;i<maxPlayers;i++)assert(r.add('id'+i,''));const state=r.snapshot(0);assert.equal(state.maxPlayers,maxPlayers);assert.equal(new Set(state.players.map(p=>p.color)).size,maxPlayers);assert.equal(new Set(state.players.map(p=>p.name)).size,maxPlayers);assert(!r.add('extra',''));r.connection('id0',false,{preserve:true});assert(!r.add('extra',''));assert(r.connection('id0',true));assert(r.start(0));r.tick(3000);for(let i=0;i<maxPlayers;i++)assert(r.move('id'+i,1,3000,4));assert(r.snapshot(3000).players.every(p=>p.score===4));}
+  assert.throws(()=>createRace({maxPlayers:17}));
+});

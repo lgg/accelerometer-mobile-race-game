@@ -9,7 +9,7 @@ import {makeBrowser,fakeClock,fakeTransport} from './browser-harness.mjs';
 const source=readFileSync(new URL('../src/app.mjs',import.meta.url),'utf8');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const modules={createRace,motionFilter,MOTION_TICK,SENSOR_STALE,requestVibration,...protocol,...network};
-async function setup(){const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);host.go('host');await host.submit();clock.advance(10);const room=host.get('invite-code').value;assert(room.startsWith('mr-r-'));return {clock,transport,host,room};}
+async function setup(capacity=8){const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);host.go('host');host.get('max-players').value=String(capacity);await host.submit();clock.advance(10);const room=host.get('invite-code').value;assert(room.startsWith('mr-r-'));return {clock,transport,host,room};}
 async function join({clock,transport,room},mobile=true){const b=makeBrowser(source,html,modules,clock,transport,{mobile});b.go('join');b.get('room-code').value=room;await b.submit();clock.advance(50);return b;}
 test('host waits for round-trip registration, mobile remains motion-only, two players join',async()=>{
   const s=await setup();s.transport.rules.drop=(side,m)=>side==='phone'&&m.type==='heartbeat';
@@ -84,7 +84,7 @@ test('old state and welcome cannot roll score or liveness backwards',async()=>{
   phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
 test('capacity rejection is terminal even when the network service disconnects later',async()=>{
-  const s=await setup(),phones=[];for(let i=0;i<5;i++)phones.push(await join(s));
+  const s=await setup(4),phones=[];for(let i=0;i<5;i++)phones.push(await join(s));
   assert(s.host.get('race-status').textContent.includes('4 players'));assert(phones[4].get('connection-status').textContent.includes('Room is full'));assert(phones[4].get('retry-connection').hidden);
   const count=s.transport.pairs.length;s.transport.peers[5].outage();s.clock.advance(200000);assert.equal(s.transport.pairs.length,count);assert(phones[4].get('connection-status').textContent.includes('Room is full'));
   phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
@@ -240,4 +240,25 @@ test('blank names assigned by host remain distinct through reconnection',async()
   const original=names();assert.equal(original.length,2);assert(original[0]!==original[1]);assert(original.every(n=>n!=='Racer'));
   s.transport.peers[1].outage();s.clock.advance(10000);assert.equal(phones[0].get('connection-status').textContent,'Connected to host');assert.equal(names().join('|'),original.join('|'));
   phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+
+test('host capacity choices admit exactly the selected number of racers',async()=>{
+  for(const capacity of [4,8,12,16]){
+    const s=await setup(capacity),phones=[];for(let i=0;i<capacity;i++)phones.push(await join(s,false));
+    assert.equal(s.host.get('lanes').children.length,capacity);assert(s.host.get('race-status').textContent.includes(capacity+'/'+capacity+' slots occupied'));
+    assert(phones.every(p=>p.get('connection-status').textContent==='Connected to host'));assert.equal(s.host.get('lanes').dataset.compact,String(capacity>8));
+    const extra=await join(s,false);assert(extra.get('connection-status').textContent.includes('Room is full'));
+    phones[0].go('home');s.clock.advance(100);const replacement=await join(s,false);assert.equal(replacement.get('connection-status').textContent,'Connected to host');assert.equal(s.host.get('lanes').children.length,capacity);
+    phones.slice(1).forEach(p=>p.go('home'));replacement.go('home');extra.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+  }
+});
+test('sixteen racers score concurrently, reconnect in a full room and receive final result',async()=>{
+  const s=await setup(16),phones=[];for(let i=0;i<16;i++)phones.push(await join(s,false));
+  s.host.get('start').onclick();s.clock.advance(3500);
+  for(let i=0;i<5;i++){for(const phone of phones)phone.get('boost').onclick();s.clock.advance(200);}
+  const scores=()=>s.host.get('lanes').children.map(l=>l.children[0].children[1].textContent);
+  assert(scores().every(x=>x==='10 / 100'));s.transport.peers[1].outage();s.clock.advance(6000);assert.equal(phones[0].get('connection-status').textContent,'Connected to host');assert(scores().every(x=>x==='10 / 100'));
+  for(let i=0;i<45;i++){phones[0].get('boost').onclick();s.clock.advance(160);}
+  s.clock.advance(500);assert.equal(phones[0].get('result-title').textContent,'You win!');assert(phones.slice(1).every(p=>p.get('race-result').dataset.outcome==='loser'));
+  phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
 });

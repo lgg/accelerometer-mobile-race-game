@@ -1,5 +1,5 @@
 export const CONNECT_TIMEOUT=45000, REGISTER_TIMEOUT=10000, MAX_ATTEMPTS=3;
-export const STARTUP_TIMEOUT=65000, RESUME_TIMEOUT=5000, PROTOCOL_VERSION=4;
+export const STARTUP_TIMEOUT=65000, RESUME_TIMEOUT=5000, PROTOCOL_VERSION=5;
 export const RECONNECT_GRACE=60000, HEARTBEAT_INTERVAL=2000, HOST_STALE=25000, CLIENT_STALE=18000;
 export function registrationState(message,playerId=null){
   if(!message||!["welcome","state"].includes(message.type)||typeof message.id!=="string"||! /^[a-f0-9]{32}$/.test(message.id)||(playerId!==null&&message.id!==playerId)||!Array.isArray(message.state?.players))return null;

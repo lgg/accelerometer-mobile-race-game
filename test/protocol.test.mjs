@@ -10,3 +10,7 @@ test('relay invites select the compatibility transport',()=>{const code='mr-r-'+
 
 import {parseShortCode,formatShortCode,newShortCode} from '../src/protocol.mjs';
 test('short codes preserve leading zeros and accept optional separators',()=>{assert.equal(parseShortCode('0012 3456'),'00123456');assert.equal(parseShortCode('0012-3456'),'00123456');assert.equal(parseShortCode('00123456'),'00123456');assert.equal(parseShortCode('1234567'),'');assert.equal(parseShortCode('1234a5678'),'');assert.equal(formatShortCode('00123456'),'0012 3456');assert.equal(newShortCode({getRandomValues(a){a[0]=42;return a;}}),'00000042');});
+
+test('large room snapshot validates capacity, palette and immutable room size',()=>{
+  const r=createRace({maxPlayers:16});for(let i=0;i<16;i++)r.add('id'+i,'');const state=r.snapshot(0);assert(validateState(state));assert(!validateState({...state,maxPlayers:8}));assert(!validateState({...state,maxPlayers:17}));assert(!validateState({...state,players:[...state.players,{...state.players[0],id:'extra'}]}));assert(!validateState({...state,players:state.players.map((p,i)=>i===15?{...p,color:state.players[0].color}:p)}));assert(!acceptState(state,{...state,maxPlayers:12}));
+});

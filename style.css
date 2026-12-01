@@ -24,3 +24,10 @@
 .race-result .result-icon::before{content:"🏁"}.race-result[data-outcome=winner] .result-icon::before{content:"🏆"}.race-result[data-outcome=loser] .result-icon::before{content:"⚡"}
 .race-result .eyebrow{margin-bottom:4px;color:var(--result-accent)}.race-result h2{color:var(--result-accent);font-size:clamp(23px,4vw,36px)}.race-result p{font-size:14px;color:var(--muted);margin-top:5px}.race-result>div:last-child{min-width:0;max-width:100%;text-align:center}
 @media(max-width:720px){.race-result{gap:12px;margin-bottom:12px}.race-result .result-icon{width:44px;height:44px;font-size:23px}}
+
+/* Expanded racer palette and compact large-room tracks. */
+:root{--violet:#c3a2ff;--orange:#ff9e67;--cyan:#5be6e9;--lime:#c8ef72;--red:#ff7479;--indigo:#9399ff;--teal:#57c7ae;--rose:#f7a3d8;--amber:#eab35d;--sky:#7ed4ff;--lavender:#e0c3ff;--olive:#b6c285}
+:root[data-theme=light]{--violet:#7544c0;--orange:#b44810;--cyan:#087d88;--lime:#547900;--red:#c32b3b;--indigo:#494dbb;--teal:#127b69;--rose:#a52c80;--amber:#966018;--sky:#146a9e;--lavender:#8254a5;--olive:#626f31}
+.lanes[data-compact=true]{gap:9px;margin-top:16px}.lanes[data-compact=true] .track{height:30px;margin-top:3px}.lanes[data-compact=true] .racer{height:22px;width:27px;font-size:16px;left:calc(var(--progress) * (100% - 35px))}.lanes[data-compact=true] .lane-label{font-size:12px}
+@media(min-width:1000px){#game[data-mode=host] .lanes[data-compact=true]{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}}
+@media(max-width:720px){.race-panel .lanes[data-compact=true]{gap:7px}.race-panel .lanes[data-compact=true] .track{height:26px}.race-panel .lanes[data-compact=true] .racer{height:20px}}

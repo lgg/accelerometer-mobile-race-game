@@ -1,3 +1,4 @@
+import {MAX_PLAYERS,RACER_COLORS} from './protocol.mjs?v=1.1.0';
 export const RACER_NAMES=Object.freeze(["Dom Toretto","Brian O'Conner","Letty Ortiz","Han Lue","Roman Pearce","Tej Parker","Mia Toretto","Gisele Yashar","Suki","Sean Boswell","Twinkie","Takashi (DK)","Deckard Shaw","Hobbs","Jakob Toretto","Cole Trickle","Lightning McQueen","Chick Hicks","Doc Hudson","Cruz Ramirez","Speed Racer","Racer X","Takumi Fujiwara","Keisuke Takahashi","Michael Schumacher","Ayrton Senna","Lewis Hamilton","Max Verstappen","Fernando Alonso","Sebastian Vettel","Niki Lauda","Kimi Räikkönen"]);
 export function randomRacerName(used=[],random=Math.random){
   const excluded=new Set(used.map(name=>name.toLowerCase()));
@@ -6,9 +7,9 @@ export function randomRacerName(used=[],random=Math.random){
   return pool[Math.min(pool.length-1,Math.max(0,Math.floor(random()*pool.length)))];
 }
 export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.random,allowReconnect=false}={}){
-  if(![60,100,150].includes(target)||![30,45,60].includes(seconds)||!Number.isInteger(maxPlayers)||maxPlayers<1||maxPlayers>4)throw Error("Invalid settings");
+  if(![60,100,150].includes(target)||![30,45,60].includes(seconds)||!Number.isInteger(maxPlayers)||maxPlayers<1||maxPlayers>MAX_PLAYERS)throw Error("Invalid settings");
   let phase="lobby", round=0, startAt=0, endAt=0, winner=null, players=new Map();
-  const colors=["mint","blue","pink","gold"];
+  const colors=RACER_COLORS;
   function add(id,name,{bot=false,connected=true}={}){
     if(phase!=="lobby"||players.size>=maxPlayers||typeof id!=="string"||!id||id.length>80||players.has(id)||typeof bot!=="boolean")return false;
     const slot=colors.findIndex(c=>![...players.values()].some(p=>p.color===c));
@@ -54,7 +55,7 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
     phase="lobby";winner=null;return true;
   }
   function snapshot(now){
-    return {phase,round,target,seconds,winner,remaining:phase==="countdown"?Math.max(0,startAt-now):phase==="running"?Math.max(0,endAt-now):0,players:[...players.values()].map(({id,name,color,bot,connected,score})=>({id,name,color,bot,connected,score}))};
+    return {phase,round,target,seconds,maxPlayers,winner,remaining:phase==="countdown"?Math.max(0,startAt-now):phase==="running"?Math.max(0,endAt-now):0,players:[...players.values()].map(({id,name,color,bot,connected,score})=>({id,name,color,bot,connected,score}))};
   }
   return {add,connection,start,tick,move,reset,snapshot,removeOffline};
 }

@@ -15,7 +15,7 @@
     <a href="package.json"><img src="https://img.shields.io/github/package-json/v/lgg/accelerometer-mobile-race-game?color=78f3b4" alt="Version"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
     <img src="https://img.shields.io/badge/platform-browser-79b9ff" alt="Browser game">
-    <img src="https://img.shields.io/badge/players-1%E2%80%934-ffcf77" alt="1–4 racers">
+    <img src="https://img.shields.io/badge/players-1%E2%80%9316-ffcf77" alt="1–16 racers">
   </p>
 
   <p>
@@ -41,11 +41,11 @@ No accounts, installation or dedicated game server. Just open the website and pl
 | :--- | :--- | :--- |
 | Open the game on a big screen. | Open the game on your phone. | Open the game on any supported device. |
 | Select the finish score and time limit, then create a room. | Scan the QR code, enter the eight-digit room code or paste the invitation link. | Choose one to three bot opponents. |
-| Invite up to four racers and press **Start race**. | Grant motion access if prompted. Move your phone when the countdown ends. | Use motion on mobile, or **Boost** / **Space** on desktop. |
+| Invite up to 16 racers and press **Start race**. | Grant motion access if prompted. Move your phone when the countdown ends. | Use motion on mobile, or **Boost** / **Space** on desktop. |
 
 **[Open the live game →](https://lgg.github.io/accelerometer-mobile-race-game/)**
 
-The host is a separate spectator screen, not an additional racer. A multiplayer round can start with one to four connected players.
+The host is a separate spectator screen, not an additional racer. A multiplayer round can start with one to 16 connected players, depending on the selected room capacity (4, 8, 12 or 16; default 8).
 
 > Keep a firm grip on your phone. Gentle, controlled movement is enough; avoid violent shaking or swinging the device.
 
@@ -56,7 +56,7 @@ The host is a separate spectator screen, not an additional racer. A multiplayer 
 | **Motion-powered racing** | Continuous accelerometer input with time-based scoring, common gravity compensation and capped speed. |
 | **Live multiplayer** | Synchronized race tracks, countdown, scores, timer, winner announcements and rematches. |
 | **Easy invitations** | QR codes, shareable URLs and eight-digit room codes such as `5824 1937`. Separators are optional. |
-| **Flexible rounds** | Finish targets of 60, 100 or 150 points; time limits of 30, 45 or 60 seconds. |
+| **Flexible rounds** | Choose room capacity (4, 8, 12 or 16). Finish targets of 60, 100 or 150 points; time limits of 30, 45 or 60 seconds. |
 | **Racing legends** | Leave your nickname blank to receive a racing character or driver name, with automatic names kept distinct within a room. |
 | **Reconnect & resume** | Automatic retries, manual recovery, and a 60-second identity reservation for disconnected players. |
 | **Responsive interface** | Live Race above the controller on narrow screens, centered result banners, dark and light themes, accessible expandable diagnostics. |
@@ -86,6 +86,8 @@ Multiplayer supports two transport modes. Select the mode when creating a room; 
 | :--- | :--- |
 | **Compatibility room (default)** | Encrypted game messages over MQTT and secure WebSockets using the public EMQX test broker. Useful when direct WebRTC connections fail. |
 | **WebRTC** | PeerJS signaling and WebRTC data channels, with STUN and optional TURN relay configuration. Uncheck Compatibility room to use this mode. |
+
+Rooms with more than eight racers use compact tracks and a slower state update cadence to reduce traffic. Large rooms have simulated regression coverage but real-network capacity is not guaranteed.
 
 The eight-digit code is resolved through a live MQTT request/reply lookup, even for WebRTC rooms. Long invitation links and QR codes bypass that lookup. No permanent room directory is stored by the application.
 
@@ -160,7 +162,7 @@ The tests cover race rules, sensor processing, invitations, protocol validation,
 <summary><strong>Manual smoke-test checklist</strong></summary>
 
 - Open the site on desktop, Android and iPhone; verify both themes and narrow-screen layout.
-- Create a Compatibility room and a WebRTC room. Join through QR, link and short code; test capacity and late-join rejection.
+- Create a Compatibility room and a WebRTC room. Join through QR, link and short code; test each room capacity, late-join rejection and reconnects in a full room.
 - Complete rounds in multiplayer and solo modes, including a tie, timeout and rematch. Check result banners, default names and desktop controls.
 - Verify mobile permission prompts, automatic sensor activation, stationary readings, comparable motion scoring and feedback on real devices.
 - Interrupt connectivity, switch networks, background and resume the browser. Confirm reconnection, preserved scores within the reservation period, and explicit leave / room restoration.

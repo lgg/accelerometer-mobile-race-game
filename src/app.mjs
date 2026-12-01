@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.0.15';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.15';
-import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode} from './protocol.mjs?v=1.0.15';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.15';
-import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.0.15';
+import {createRace} from './engine.mjs?v=1.1.0';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.0';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.0';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.0';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.0';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -56,7 +56,7 @@ function boot(){
     stopSession(true);mode=next;if(next==="home"){cleanURL();show("home");return;}
     $("setup-title").textContent={host:"Host a game",join:"Join a game",solo:"Solo race"}[next];
     $("setup-desc").textContent={host:"Open this screen on a computer or TV, then invite friends.",join:"Enter the 8-digit code from the host screen or paste an invite link.",solo:mobile?"Race against bots by moving your phone.":"Race against bots using Space or the Boost button."}[next];
-    $("room-fields").hidden=next!=="join";$("race-fields").hidden=next==="join";$("bot-field").hidden=next!=="solo";
+    $("room-fields").hidden=next!=="join";$("race-fields").hidden=next==="join";$("bot-field").hidden=next!=="solo";$("capacity-field").hidden=next!=="host";
     $("network-options").hidden=next==="solo";$("compat-field").hidden=next!=="host";$("compat").checked=next==="host";$("room-code").required=next==="join";$("room-code").value=room;$("submit").disabled=false;
     $("submit").textContent={host:"Create room",join:"Connect",solo:"Play solo"}[next];status("");show("setup");
   }
@@ -105,11 +105,11 @@ function boot(){
     const prev=s.state;if(!acceptState(prev,state))return;s.state=state;
     const me=state.players.find(p=>p.id===s.playerId),win=state.players.find(p=>p.id===state.winner);
     renderResult(s,state,me,win);
-    const n=state.players.filter(p=>p.connected&&!p.bot).length;
+    const n=state.players.filter(p=>p.connected&&!p.bot).length;$("lanes").dataset.compact=String(state.players.length>8);
     const title={lobby:"Waiting for racers",countdown:"Get ready!",running:"Race in progress",finished:win?win.name+" wins!":"Round ended — no winner"}[state.phase];
     if($("race-title").textContent!==title)$("race-title").textContent=title;
     $("timer").textContent=["running","countdown"].includes(state.phase)?String(Math.ceil(state.remaining/1000)):"—";
-    const note=state.phase==="lobby"?n+" player"+(n===1?"":"s")+" ready · First to "+state.target+" points":state.phase==="countdown"?"Get your controller ready":state.phase==="running"?"First to "+state.target+" points wins":"Final scores · "+(win?"Congratulations!":"Tie, timeout with no score, or all players left.");
+    const note=state.phase==="lobby"?n+" player"+(n===1?"":"s")+" ready"+(s.mode==="solo"?"":" · "+state.players.length+"/"+state.maxPlayers+" slots occupied")+" · First to "+state.target+" points":state.phase==="countdown"?"Get your controller ready":state.phase==="running"?"First to "+state.target+" points wins":"Final scores · "+(win?"Congratulations!":"Tie, timeout with no score, or all players left.");
     if($("race-status").textContent!==note)$("race-status").textContent=note;
     for(const [id,lane] of s.lanes)if(!state.players.some(p=>p.id===id)){lane.root.remove();s.lanes.delete(id);}
     for(const p of state.players){
@@ -142,7 +142,8 @@ function boot(){
   function publish(s){
     if(!active(s)||!s.race)return;
     const publication=s.publication=(s.publication||0)+1;const t=now(),snapshot=s.race.snapshot(t);render(s,snapshot);
-    for(const [conn,record] of s.members||[])if(record){if(s.publication!==publication)return;const key=snapshot.round+":"+snapshot.phase+":"+snapshot.players.map(p=>p.id+":"+p.connected+":"+p.score).join(",");const interval=snapshot.phase==="running"||snapshot.phase==="countdown"?250:1200;if(record.lastKey!==key||t-(record.lastSent??-Infinity)>=interval){if(t-(record.lastSent??-Infinity)<180&&record.lastPhase===snapshot.phase&&record.lastRound===snapshot.round)continue;if(!sendState(s,conn,record.id,"state",snapshot))continue;if(s.publication!==publication)return;record.lastKey=key;record.lastSent=t;record.lastPhase=snapshot.phase;record.lastRound=snapshot.round;}}
+    const key=snapshot.round+":"+snapshot.phase+":"+snapshot.players.map(p=>p.id+":"+p.connected+":"+p.score).join(",");const large=snapshot.players.length>8,interval=snapshot.phase==="running"||snapshot.phase==="countdown"?(large?400:250):1200;
+    for(const [conn,record] of s.members||[])if(record){if(s.publication!==publication)return;if(record.lastKey!==key||t-(record.lastSent??-Infinity)>=interval){if(t-(record.lastSent??-Infinity)<(large?400:180)&&record.lastPhase===snapshot.phase&&record.lastRound===snapshot.round)continue;if(!sendState(s,conn,record.id,"state",snapshot))continue;if(s.publication!==publication)return;record.lastKey=key;record.lastSent=t;record.lastPhase=snapshot.phase;record.lastRound=snapshot.round;}}
   }
   function pulse(s,points=2){
     if(!active(s)||!s.canMove||s.state?.phase!=="running"||document.visibilityState!=="visible"||now()-s.lastPulse<120)return;
@@ -226,7 +227,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.15");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.0");
     $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
@@ -248,7 +249,7 @@ function boot(){
     if(changed)publish(s);
   }
   function hostConnection(s,c){
-    if(!active(s)||s.connections.size>=12){try{c.close();}catch{}return;}
+    if(!active(s)||s.connections.size>=(s.hostOptions?.maxPlayers||DEFAULT_ROOM_SIZE)*3){try{c.close();}catch{}return;}
     s.connections.add(c);let rec=null,closedFlag=false,rejecting=false;
     const report=message=>{if(active(s))$("host-diagnostics").textContent=message;};
     const diagnostic=monitorConnection(c,report);s.diagnostics.set(c,diagnostic);
@@ -413,7 +414,9 @@ function boot(){
     event.preventDefault();if(session)return;audioUnlock();const selected=mode,short=parseShortCode($("room-code").value);let room=parseInvite($("room-code").value);const name=$("nickname").value.trim().slice(0,24);
     if(selected!=="solo"&&navigator.onLine===false){status("Network offline. Connect to the internet and try again.");return;}
     if(selected==="join"&&!validRoom(room)&&!short){status("Enter the 8-digit room code or paste the invite link.");return;}
-    const opts={target:Number($("target").value),seconds:Number($("duration").value)};
+    const maxPlayers=selected==="host"?Number($("max-players").value):4;
+    if(selected==="host"&&!ROOM_SIZES.includes(maxPlayers)){status("Choose a supported room size.");return;}
+    const opts={target:Number($("target").value),seconds:Number($("duration").value),maxPlayers};
     let turn=null;
     const s=session=makeSession(selected),g=++generation;s.compat=selected==="host"?$("compat").checked:selected==="join"&&room.startsWith("mr-r-");s.networkMode=$("network-mode").value||"auto";s.turn=turn;$("submit").disabled=true;
     try{

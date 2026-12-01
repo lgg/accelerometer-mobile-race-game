@@ -193,3 +193,10 @@ test('directory cancellation and inactive host never leave a lookup client alive
   try{await waitDirectory(()=>ready);const lookup=lookupRoomCode({code:'87654321',mqtt,webcrypto,timeout:4000});const outcome=lookup.promise.then(()=>false,e=>e.message.includes('cancelled'));lookup.cancel();assert(await outcome);const absent=lookupRoomCode({code:'87654321',mqtt,webcrypto,timeout:100});let failed=false;try{await absent.promise;}catch(e){failed=e.message.includes('not found');}assert(failed);
   }finally{stop();}assert(mqtt.clients.every(c=>!c.connected));
 });
+
+test('maximum-size encrypted room snapshot stays within relay packet limit',async()=>{
+  const room='mr-r-'+'e'.repeat(32),cipher=await makeRoomCipher(room,webcrypto);
+  const state={phase:'running',round:1,target:150,seconds:60,maxPlayers:16,winner:null,remaining:60000,players:Array.from({length:16},(_,i)=>({id:i.toString(16).padStart(32,'0'),name:'\u0001'.repeat(24),color:'lavender',bot:false,connected:true,score:149}))};
+  const packet={kind:'data',from:'host',channel:'f'.repeat(32),seq:100,data:{type:'state',id:state.players[0].id,state,revision:100,sync:null}};
+  const topic=cipher.topic+'/client',payload=await cipher.seal(packet,topic);assert(payload.length<24000);assert.deepEqual(await cipher.open(payload,topic),packet);
+});
