@@ -7,7 +7,7 @@
 ## Play
 
 - **Host a game:** open on a big screen, choose the finish score and time limit, share a QR code or room link with up to four players, then start the round.
-- **Join a game:** scan the QR code or enter the room code on your phone. Enable motion or use Boost. Hold your device securely; gentle controlled movements are sufficient.
+- **Join a game:** scan the QR code or paste the room code or invitation link on your phone. Enable motion or use Boost. Hold your device securely; gentle controlled movements are sufficient.
 - **Solo demo:** race against one to three bots using motion, touch or Space. No external service required.
 - Dark theme by default; switch to light anytime. Theme is stored locally.
 
@@ -31,10 +31,10 @@ Localhost is a secure context on the same device. For testing on a separate phon
 ## Architecture
 
 - Vanilla HTML, CSS and JavaScript ES modules.
-- Host-authoritative game engine; per-player rate limit, round validation, fixed score increments, a three-second countdown, timeout, winner/tie detection, reconnect and rematches.
+- Host-authoritative game engine; per-player rate limit, round validation, fixed score increments, a three-second countdown, timeout, winner/tie detection, reconnect and rematches. Both peers monitor connection liveness; stale controllers are removed or marked offline.
 - PeerJS 1.5.5 with PeerServer Cloud for signaling; QR generation via qrcode-generator 1.4.4. Both are loaded on demand from jsDelivr with pinned versions. Solo does not load either.
 - Host assigns identity per connection; random invitation ID and reconnect token. The invitation is a capability: anyone with the link may join an open lobby. This is a casual party game, not a cheat-proof competition.
-- WebRTC transports game messages. No custom backend. Signaling and STUN/TURN availability are external dependencies; some networks may require a TURN relay. A host must stay open in the foreground. Public cloud availability is not guaranteed. A host disconnect is not migrated to another player.
+- WebRTC transports game messages. No custom backend. Signaling and STUN/TURN availability are external dependencies; some networks may require a TURN relay. A host must stay open in the foreground. Public cloud availability is not guaranteed. A host disconnect is not migrated to another player. Browser suspension or a long network interruption can end a round; reconnect is best effort.
 - Sensors use native DeviceMotion, permission requests, gravity fallback, magnitude threshold and hysteresis. Screen Wake Lock is best effort. Sensor values are processed locally; only discrete boost events are transmitted.
 - iOS: WebKit supports native haptic feedback on direct interaction with an HTML switch since Safari 18. Programmatic switch-click workarounds were reportedly patched in iOS 26.5. The Feedback and Sound switches are actual native switch controls; no fake or guaranteed programmatic vibration on iOS. Android uses navigator.vibrate where available; audio and visual cues supplement start and finish. Audio requires user activation.
 - No analytics or accounts. CDN/signaling providers necessarily see connection metadata.

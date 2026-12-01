@@ -3,7 +3,7 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
   let phase="lobby", round=0, startAt=0, endAt=0, winner=null, players=new Map();
   const colors=["mint","blue","pink","gold"];
   function add(id,name,{bot=false}={}){
-    if(phase!=="lobby"||players.size>=maxPlayers||typeof id!=="string"||players.has(id))return false;
+    if(phase!=="lobby"||players.size>=maxPlayers||typeof id!=="string"||!id||id.length>80||players.has(id)||typeof bot!=="boolean")return false;
     const slot=colors.findIndex(c=>![...players.values()].some(p=>p.color===c));
     players.set(id,{id,name:String(name||"Racer").trim().slice(0,24)||"Racer",color:colors[slot],bot,connected:true,score:0,last:-Infinity});return true;
   }
@@ -11,17 +11,18 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
     const p=players.get(id);if(!p||p.bot)return false;
     if(!connected&&phase==="lobby"){players.delete(id);return true;}
     p.connected=Boolean(connected);
-    if(phase==="running"&&![...players.values()].some(p=>p.connected&&!p.bot)){phase="finished";winner=null;}
+    if((phase==="running"||phase==="countdown")&&![...players.values()].some(p=>p.connected&&!p.bot)){phase="finished";winner=null;}
     return true;
   }
   function start(now){
-    if(phase!=="lobby"||![...players.values()].some(p=>p.connected&&!p.bot))return false;
+    if(phase!=="lobby"||!Number.isFinite(now)||![...players.values()].some(p=>p.connected&&!p.bot))return false;
     round++;phase="countdown";startAt=now+3000;endAt=startAt+seconds*1000;winner=null;
     for(const p of players.values()){p.score=0;p.last=-Infinity;}
     return true;
   }
   function finish(id){phase="finished";winner=id;}
   function tick(now){
+    if(!Number.isFinite(now))return;
     if(phase==="countdown"&&now>=startAt){if(![...players.values()].some(p=>p.connected&&!p.bot)){finish(null);return;}phase="running";}
     if(phase!=="running")return;
     if(now>=endAt){
@@ -33,7 +34,7 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
     }
   }
   function move(id,requestedRound,now){
-    if(phase!=="running"||requestedRound!==round||now>=endAt||!Number.isFinite(now))return false;
+    if(phase!=="running"||requestedRound!==round||now<startAt||now>=endAt||!Number.isFinite(now))return false;
     const p=players.get(id);
     if(!p||p.bot||!p.connected||now-p.last<120)return false;
     p.last=now;p.score=Math.min(target,p.score+2);if(p.score>=target)finish(id);return true;

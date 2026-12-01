@@ -14,3 +14,5 @@
 - [ ] Reduced motion, narrow landscape, keyboard and screen-reader labels.
 
 Automated tests: `npm test` (Node 20+); syntax check: `npm run check`.
+
+Additional regression cases: paste a full invitation link; leave during countdown; disconnect without a close event; reconnect while another player remains; reject old rounds and malformed snapshots; suspend and resume the browser; deny the sensor permission and retry.
