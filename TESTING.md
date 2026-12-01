@@ -29,3 +29,6 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 - [ ] Broker reconnect creates a fresh MQTT client; delayed encrypted messages from previous epoch are discarded; close-before-open does not resurrect a channel.
 
 - [ ] Explicit leave releases slot without waiting; host shutdown tells clients the room has closed; no automatic retry after deliberate shutdown.
+
+- [ ] Transient broker failure during initial host creation/join recovers before startup timeout; no retry after explicit rejection.
+- [ ] Simulate a silent link outage and visibility/network resume; movement stays disabled until fresh state arrives. Replay earlier state and reliable control after a newer volatile packet; no rollback or dropped terminal control.

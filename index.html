@@ -10,7 +10,7 @@
 <title>Motion Race — Accelerometer Mobile Race Game</title>
 <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
-<script type="module" src="./src/app.mjs?v=1.0.6"></script>
+<script type="module" src="./src/app.mjs?v=1.0.7"></script>
 </head>
 <body>
 <header class="shell top"><a class="brand" href="./"><img src="./assets/icon.svg" alt="" width="34" height="34"><span>motion<span class="accent">race</span></span></a><button id="theme" class="quiet" type="button" aria-label="Switch to light theme">☀ Light</button></header>
@@ -29,5 +29,5 @@
 <aside id="invite" class="panel" hidden><div class="eyebrow">INVITE FRIENDS</div><h2>Join the room</h2><div id="qr" class="qr" aria-label="Room invitation QR code"></div><label for="invite-link">Invite link</label><input id="invite-link" readonly><button id="copy" class="secondary">Copy invite link</button><label for="invite-code">Room code</label><input id="invite-code" readonly><button id="copy-code" class="secondary">Copy room code</button><p id="network-status" class="note" role="status"></p><details class="network-options"><summary>Connection diagnostics</summary><p id="host-diagnostics" class="note"></p></details><p id="copy-status" class="note" role="status"></p></aside>
 <div id="controller" class="panel controller" hidden><div class="eyebrow">YOUR CONTROLLER</div><h2 id="controller-title">Ready?</h2><p id="connection-status" class="note" role="status"></p><details class="network-options"><summary>Connection diagnostics</summary><p id="join-diagnostics" class="note"></p></details><div id="motion-meter" aria-hidden="true"><p class="note">Current movement intensity (not race progress)</p><div class="meter"><i id="meter"></i></div></div><p id="motion-status" class="note" role="status">Enable motion or use the button below.</p><button class="secondary" id="motion">Enable motion</button><button class="boost" id="boost" disabled hidden><span>⚡</span> BOOST <small>Tap or press Space</small></button><div class="prefs"><label><input id="feedback" type="checkbox" switch checked> Feedback</label><label><input id="sound" type="checkbox" switch checked> Sound</label></div><p class="note">On iPhone, the native switches may produce a haptic tap. Race events use sound and visual feedback when vibration is unavailable.</p></div></div></section>
 <noscript>This game requires JavaScript.</noscript>
-</main><footer class="shell footer"><span>Motion Race · v1.0.6</span><a href="https://github.com/lgg/accelerometer-mobile-race-game" rel="noopener noreferrer">Source on GitHub ↗</a></footer>
+</main><footer class="shell footer"><span>Motion Race · v1.0.7</span><a href="https://github.com/lgg/accelerometer-mobile-race-game" rel="noopener noreferrer">Source on GitHub ↗</a></footer>
 </body></html>

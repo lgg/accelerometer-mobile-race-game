@@ -71,3 +71,7 @@ Registration is confirmed in both directions before the host marks a player onli
  Protocol version 2 rejects outdated clients and superseded connection attempts.
 
 Explicit Leave releases the slot immediately when the leave control is delivered; accidental disconnects use the 60-second grace period. A host closing the room notifies controllers. Relay shutdown flushes pending control messages for up to 1.5 seconds; page closure or a total network failure may prevent delivery.
+
+## v1.0.7
+
+Transient initial signaling/broker failures retry within a bounded 65-second startup window. Returning to the foreground or recovering network connectivity requires a fresh host state before movement is enabled. Host snapshots carry a monotonically increasing revision (protocol v3). Relay message types have independent duplicate/reordering guards so late reliable controls are not discarded by newer volatile messages. MQTT outgoing queues and pending QoS 1 messages are bounded. All devices must use v1.0.7 or later with protocol v3 in a new room.
