@@ -1,17 +1,17 @@
-export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.random}={}){
+export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.random,allowReconnect=false}={}){
   if(![60,100,150].includes(target)||![30,45,60].includes(seconds)||!Number.isInteger(maxPlayers)||maxPlayers<1||maxPlayers>4)throw Error("Invalid settings");
   let phase="lobby", round=0, startAt=0, endAt=0, winner=null, players=new Map();
   const colors=["mint","blue","pink","gold"];
-  function add(id,name,{bot=false}={}){
+  function add(id,name,{bot=false,connected=true}={}){
     if(phase!=="lobby"||players.size>=maxPlayers||typeof id!=="string"||!id||id.length>80||players.has(id)||typeof bot!=="boolean")return false;
     const slot=colors.findIndex(c=>![...players.values()].some(p=>p.color===c));
-    players.set(id,{id,name:String(name||"Racer").trim().slice(0,24)||"Racer",color:colors[slot],bot,connected:true,score:0,last:-Infinity});return true;
+    players.set(id,{id,name:String(name||"Racer").trim().slice(0,24)||"Racer",color:colors[slot],bot,connected:Boolean(connected),score:0,last:-Infinity});return true;
   }
-  function connection(id,connected){
+  function connection(id,connected,{preserve=false}={}){
     const p=players.get(id);if(!p||p.bot)return false;
-    if(!connected&&phase==="lobby"){players.delete(id);return true;}
+    if(!connected&&phase==="lobby"&&!preserve){players.delete(id);return true;}
     p.connected=Boolean(connected);
-    if((phase==="running"||phase==="countdown")&&![...players.values()].some(p=>p.connected&&!p.bot)){phase="finished";winner=null;}
+    if(!preserve&&(phase==="running"||phase==="countdown")&&![...players.values()].some(p=>p.connected&&!p.bot)){phase="finished";winner=null;}
     return true;
   }
   function start(now){
@@ -23,7 +23,7 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
   function finish(id){phase="finished";winner=id;}
   function tick(now){
     if(!Number.isFinite(now))return;
-    if(phase==="countdown"&&now>=startAt){if(![...players.values()].some(p=>p.connected&&!p.bot)){finish(null);return;}phase="running";}
+    if(phase==="countdown"&&now>=startAt){if(!allowReconnect&&![...players.values()].some(p=>p.connected&&!p.bot)){finish(null);return;}phase="running";}
     if(phase!=="running")return;
     if(now>=endAt){
       const contenders=[...players.values()].filter(p=>p.connected).sort((a,b)=>b.score-a.score);
@@ -39,6 +39,7 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
     if(!p||p.bot||!p.connected||now-p.last<120)return false;
     p.last=now;p.score=Math.min(target,p.score+points);if(p.score>=target)finish(id);return true;
   }
+  function removeOffline(id){const p=players.get(id);if(!p||p.connected||p.bot||phase!=="lobby")return false;return players.delete(id);}
   function reset(){
     if(phase!=="finished")return false;
     for(const [id,p] of players){if(!p.connected)players.delete(id);else {p.score=0;p.last=-Infinity;}}
@@ -47,5 +48,5 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
   function snapshot(now){
     return {phase,round,target,seconds,winner,remaining:phase==="countdown"?Math.max(0,startAt-now):phase==="running"?Math.max(0,endAt-now):0,players:[...players.values()].map(({id,name,color,bot,connected,score})=>({id,name,color,bot,connected,score}))};
   }
-  return {add,connection,start,tick,move,reset,snapshot};
+  return {add,connection,start,tick,move,reset,snapshot,removeOffline};
 }

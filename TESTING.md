@@ -23,3 +23,7 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 
 - [ ] Android and iPhone join the same compatibility room; drop the first open/accept/welcome packet, verify registration retry and no duplicate player; simulate broker disconnect and reconnect.
 - [ ] Mobile Boost hidden; sustained moderate and stronger motion yield different cumulative scores without returning to zero; stationary phone earns zero; desktop Boost and Space remain functional.
+
+- [ ] Two-way confirmation: drop client heartbeat; host must not mark player online, start or accept moves before acknowledgement.
+- [ ] Disconnect the only player mid-race and reconnect within 30 seconds: score and identity retained, clock continues. Expired lobby reservations free capacity.
+- [ ] Broker reconnect creates a fresh MQTT client; delayed encrypted messages from previous epoch are discarded; close-before-open does not resurrect a channel.
