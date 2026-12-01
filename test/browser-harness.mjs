@@ -32,6 +32,7 @@ export function fakeTransport(clock){
     reconnect(){if(this.destroyed||!this.disconnected)return;this.disconnected=false;if(this.host)rooms.set(this.id,this);this.emit("open",this.id);}
     connect(id){const c=new Conn("phone"),h=new Conn("host");c.other=h;h.other=c;this.conns.push(c);pairs.push({c,h,peer:this});const tryOpen=()=>{if(c.closed||this.destroyed||this.disconnected)return;const remote=rooms.get(id);if(!remote||remote.destroyed||remote.disconnected){c.retry=clock.timeout(tryOpen,1500);return;}remote.conns.push(h);remote.emit("connection",h);if(h.closed)return;h.open=true;h.emit("open");c.open=true;c.emit("open");};c.retry=clock.timeout(tryOpen,1);return c;}
     outage(){this.disconnected=true;if(this.host)rooms.delete(this.id);for(const c of this.conns)c.close();this.emit("disconnected");}
+    flushAndDestroy(){clock.timeout(()=>this.destroy(),5);}
     destroy(){this.destroyed=true;this.disconnected=true;if(this.host)rooms.delete(this.id);for(const c of this.conns)c.close();}
   }
   return {crypto,peers,pairs,rules,Peer,relay:({room,host})=>new Peer(room,host)};

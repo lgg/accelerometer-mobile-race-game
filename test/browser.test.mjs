@@ -17,7 +17,7 @@ test('host waits for round-trip registration, mobile remains motion-only, two pl
   s.transport.rules.drop=()=>false;s.clock.advance(2200);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(!s.host.get('start').disabled);
   const desktop=await join(s,false);assert.equal(desktop.get('connection-status').textContent,'Connected to host');assert(!desktop.get('boost').hidden);
   assert(s.host.get('race-status').textContent.includes('2 players'));
-  phone.go('home');desktop.go('home');s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+  phone.go('home');desktop.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
 test('lost welcome and temporary broker outage preserve player score and allow reconnect',async()=>{
   const s=await setup();let lost=true;s.transport.rules.drop=(side,m)=>{if(side==='host'&&m.type==='welcome'&&lost){lost=false;return true;}return false;};
@@ -25,19 +25,25 @@ test('lost welcome and temporary broker outage preserve player score and allow r
   s.host.get('start').onclick();s.clock.advance(3500);assert(!phone.get('boost').disabled);phone.get('boost').onclick();s.clock.advance(300);
   const lane=()=>s.host.get('lanes').children[0].children[0].children[1].textContent;
   assert.equal(lane(),'2 / 100');s.transport.peers[1].outage();s.clock.advance(6000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert.equal(lane(),'2 / 100');assert(!phone.get('boost').disabled);phone.get('boost').onclick();s.clock.advance(300);assert.equal(lane(),'4 / 100');
-  phone.go('home');s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
 test('host disconnect and duplicate retry preserve one slot; stale lobby reservations expire',async()=>{
   const s=await setup();const phone=await join(s);s.clock.advance(1200);assert.equal(phone.get('connection-status').textContent,'Connected to host');
   s.transport.peers[0].outage();s.clock.advance(7000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('1 player ready'));
-  phone.go('home');s.clock.advance(65000);assert.equal(s.host.get('lanes').children.length,0);assert(s.host.get('start').disabled);s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+  s.transport.peers[1].outage();s.transport.peers[1].destroy();s.clock.advance(65000);assert.equal(s.host.get('lanes').children.length,0);phone.go('home');assert(s.host.get('start').disabled);s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
 test('missing host stops after bounded attempts and leaving clears pending timers',async()=>{
-  const s=await setup();s.host.go('home');const phone=await join(s);s.clock.advance(200000);assert(phone.get('connection-status').textContent.includes('retry limit'));phone.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+  const s=await setup();s.host.go('home');const phone=await join(s);s.clock.advance(200000);assert(phone.get('connection-status').textContent.includes('retry limit'));phone.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
 test('late hello from previous attempt does not replace active connection',async()=>{
   const s=await setup();const sent=[];s.transport.rules.drop=(side,m)=>{if(side==='phone'&&m.type==='hello')sent.push(m);return false;};
   const phone=await join(s);s.transport.peers[1].outage();s.clock.advance(7000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(sent.length>=2);
   const peer=s.transport.peers[1],rogue=peer.connect(s.room);let reject;rogue.on('open',()=>rogue.send(sent[0]));rogue.on('data',m=>{if(m.type==='reject')reject=m.reason;});s.clock.advance(100);assert(reject.includes('Outdated'));assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('1 player ready'));
-  phone.go('home');s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+
+test('explicit leave immediately frees capacity and closed host does not trigger retries',async()=>{
+  const s=await setup();const phone=await join(s);const other=await join(s);assert(s.host.get('race-status').textContent.includes('2 players'));
+  phone.go('home');s.clock.advance(20);assert(s.host.get('race-status').textContent.includes('1 player ready'));assert.equal(s.host.get('lanes').children.length,1);
+  s.host.go('home');s.clock.advance(20);assert(other.get('connection-status').textContent.includes('Host closed'));const count=s.transport.pairs.length;s.clock.advance(180000);assert.equal(s.transport.pairs.length,count);other.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });

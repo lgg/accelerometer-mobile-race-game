@@ -38,7 +38,7 @@ function boot(){
   function status(msg){$("setup-status").textContent=msg;}
   function active(s){return Boolean(s&&session===s&&!s.closed);}
   function safeSend(conn,data){if(!conn?.open)return false;try{if((conn.dataChannel?.bufferedAmount||0)>262144)return false;conn.send(data);return true;}catch{return false;}}
-  function stopSession(){
+  function stopSession(graceful=false){
     generation++;
     const s=session;session=null;if(!s)return;
     s.closed=true;clearInterval(s.loop);clearInterval(s.watchdog);clearInterval(s.heartbeat);clearInterval(s.helloTimer);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.sensorTimer);clearTimeout(s.reconnectSignal);
@@ -46,13 +46,14 @@ function boot(){
     if(typeof navigator.vibrate==="function")try{navigator.vibrate(0);}catch{}
     if(s.motionHandler)window.removeEventListener("devicemotion",s.motionHandler);
     if(s.wake)Promise.resolve(s.wake.release()).catch(()=>{});
+    if(graceful){if(s.mode==="join"&&s.conn?.open)safeSend(s.conn,{type:"leave"});if(s.mode==="host")for(const [c] of s.members)safeSend(c,{type:"room-closed"});if(s.compat&&s.peer?.flushAndDestroy){s.peer.flushAndDestroy();return;}}
     for(const c of s.connections||[])try{c.close();}catch{}
     try{s.conn?.close();}catch{}try{s.peer?.destroy();}catch{}
   }
   function cleanURL(){if(location.search||location.hash)try{history.replaceState(null,"",location.pathname);}catch{}}
   function go(next,room=""){
     if(next==="home"&&session&&session.state&&["running","countdown"].includes(session.state.phase)&&!confirm("Leave the current race?"))return;
-    stopSession();mode=next;if(next==="home"){cleanURL();show("home");return;}
+    stopSession(true);mode=next;if(next==="home"){cleanURL();show("home");return;}
     $("setup-title").textContent={host:"Host a game",join:"Join a game",solo:"Solo race"}[next];
     $("setup-desc").textContent={host:"Open this screen on a computer or TV, then invite friends.",join:"Enter the room code from the host screen.",solo:mobile?"Race against bots by moving your phone.":"Race against bots using Space or the Boost button."}[next];
     $("room-fields").hidden=next!=="join";$("race-fields").hidden=next==="join";$("bot-field").hidden=next!=="solo";
@@ -237,6 +238,7 @@ function boot(){
         safeSend(c,{type:"welcome",id,state:s.race.snapshot(now())});report("Player awaiting confirmation · "+diagnostic());publish(s);return;
       }
       if(s.members.get(c)!==rec)return;
+      if(msg.type==="leave"){s.members.delete(c);s.reservations.delete(rec.id);s.tokens.delete(rec.token);s.tokenAttempts.delete(rec.token);s.race.connection(rec.id,false,{preserve:true});s.race.removeOffline(rec.id);terminate();publish(s);return;}
       if(msg.type==="hello"&&msg.token===rec.token&&msg.version===2&&msg.attempt===s.tokenAttempts.get(rec.token)){rec.lastSeen=now();safeSend(c,{type:"welcome",id:rec.id,state:s.race.snapshot(now())});return;}
       if(msg.type==="heartbeat"){rec.lastSeen=now();if(!rec.confirmed){if(!s.race.connection(rec.id,true)){terminate();return;}rec.confirmed=true;clearHandshake();report("Player confirmed · "+diagnostic());safeSend(c,{type:"welcome",id:rec.id,state:s.race.snapshot(now())});publish(s);}return;}
       if(rec.confirmed&&msg.type==="move"&&Number.isSafeInteger(msg.round)&&Number.isInteger(msg.points)&&msg.points>=1&&msg.points<=4){rec.lastSeen=now();s.race.move(rec.id,msg.round,now(),msg.points);}
@@ -295,6 +297,7 @@ function boot(){
       c.on("open",opened);if(c.open)opened();
       c.on("data",msg=>{
         if(!current()||!c.open||!msg||typeof msg!=="object")return;
+        if(msg.type==="room-closed"){s.rejected=true;lost("Host closed the room. Join a new room.");return;}
         if(msg.type==="reject"){s.rejected=true;lost(String(msg.reason||"Host rejected connection").slice(0,180));return;}
         const registration=registrationState(msg,s.ready?s.playerId:s.pendingId);
         if(registration&&validateState(msg.state)){
@@ -337,7 +340,7 @@ function boot(){
       if(selected==="host")host(s,opts);else join(s,room,name);
     }catch(error){failSetup(s,error.message||"Unable to start");}
   };
-  window.addEventListener("pagehide",stopSession);
+  window.addEventListener("pagehide",()=>stopSession(false));
   document.querySelector(".brand").addEventListener("click",event=>{event.preventDefault();go("home");});
   window.addEventListener("pageshow",event=>{if(event.persisted){stopSession();go("home");}});
   const room=new URLSearchParams(location.search).get("room");if(room&&validRoom(room))go("join",room);else show("home");

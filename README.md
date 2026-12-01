@@ -69,3 +69,5 @@ Compatibility rooms are selected by default after real-device WebRTC failures; u
 
 Registration is confirmed in both directions before the host marks a player online. Unconfirmed connections cannot score or start a race. A lost connection reserves the player's identity for 60 seconds; the host clock keeps running during a temporary outage. A fresh MQTT client is created after broker failure so stale queued controls cannot leak into a new connection. Retry budgets reset only after stable connectivity. The demo still relies on an external public broker or working WebRTC ICE/TURN; live network availability is not guaranteed.
  Protocol version 2 rejects outdated clients and superseded connection attempts.
+
+Explicit Leave releases the slot immediately when the leave control is delivered; accidental disconnects use the 60-second grace period. A host closing the room notifies controllers. Relay shutdown flushes pending control messages for up to 1.5 seconds; page closure or a total network failure may prevent delivery.

@@ -38,3 +38,47 @@ test('relay recovers from dropped open, accept and welcome without duplicate con
     phoneConn.close();await wait(()=>!hostConn.open);
   }finally{host.destroy();phone.destroy();}
 });
+
+test('broker restart uses fresh clients, ignores stale socket callbacks and reconnects two players',async()=>{
+  const room='mr-r-'+'d'.repeat(32),clients=[],links=[],received=[];
+  class Client{
+    constructor(options){this.options=options;this.handlers=new Map();this.connected=false;}
+    on(n,fn){if(!this.handlers.has(n))this.handlers.set(n,[]);this.handlers.get(n).push(fn);}
+    emit(n,...args){for(const fn of this.handlers.get(n)||[])fn(...args);}
+    subscribe(topic,opts,cb){this.topic=topic;cb(null,[{qos:1}]);}
+    publish(topic,payload){for(const c of clients)if(c.connected&&c.topic===topic)c.emit('message',topic,payload);}
+    end(){this.connected=false;this.emit('close');}
+  }
+  const mqtt={connect(url,options){const c=new Client(options);clients.push(c);queueMicrotask(()=>{c.connected=true;c.emit('connect');});return c;}};
+  const host=createRelayPeer({room,host:true,mqtt,webcrypto}),phones=[0,1].map(()=>createRelayPeer({room,host:false,mqtt,webcrypto}));
+  const wait=async predicate=>{const deadline=Date.now()+5000;while(!predicate()){if(Date.now()>deadline)throw Error('timed out waiting for relay');await new Promise(resolve=>setTimeout(resolve,10));}};
+  try{
+    host.on('connection',c=>{links.push(c);c.on('data',msg=>{received.push(msg);c.send({type:'echo',value:msg.value});});});
+    await wait(()=>!host.disconnected&&phones.every(p=>!p.disconnected));
+    const hostTopic=(await makeRoomCipher(room,webcrypto)).topic+'/host',old=clients.find(c=>c.topic===hostTopic);
+    const initial=phones.map(p=>p.connect(room));await wait(()=>initial.every(c=>c.open));
+    initial[0].send({value:1});initial[1].send({value:2});await wait(()=>received.length===2);
+    old.connected=false;old.emit('close');assert(host.disconnected);assert(links.every(c=>!c.open));
+    host.reconnect();host.reconnect();await wait(()=>!host.disconnected);assert.equal(clients.length,4);
+    const replacement=clients.find(c=>c.connected&&c.topic===hostTopic);assert.notEqual(replacement,old);assert.notEqual(replacement.options.clientId,old.options.clientId);
+    old.emit('connect');old.emit('error',Error('stale callback'));assert(!host.disconnected);
+    initial.forEach(c=>c.close());const next=phones.map(p=>p.connect(room));await wait(()=>next.every(c=>c.open));
+    next[0].send({value:3});next[1].send({value:4});await wait(()=>received.length===4);assert.deepEqual(received.map(m=>m.value).sort(),[1,2,3,4]);
+    assert.equal(links.filter(c=>c.open).length,2);
+  }finally{host.destroy();phones.forEach(p=>p.destroy());}
+});
+
+test('close arriving before open prevents ghost channel',async()=>{
+  const room='mr-r-'+'e'.repeat(32),cipher=await makeRoomCipher(room,webcrypto),topic=cipher.topic+'/host';
+  let client,created=0;
+  const mqtt={connect(){client={connected:true,events:new Map(),on(n,fn){this.events.set(n,fn);},subscribe(t,opts,cb){cb(null,[{qos:1}]);},end(){this.connected=false;},publish(){}};queueMicrotask(()=>client.events.get('connect')());return client;}};
+  const host=createRelayPeer({room,host:true,mqtt,webcrypto});
+  const wait=async predicate=>{const deadline=Date.now()+3000;while(!predicate()){if(Date.now()>deadline)throw Error('timed out');await new Promise(resolve=>setTimeout(resolve,10));}};
+  try{
+    host.on('connection',()=>created++);await wait(()=>!host.disconnected);
+    const from='a'.repeat(32),channel='b'.repeat(32),deliver=async packet=>client.events.get('message')(topic,await cipher.seal(packet,topic));
+    await deliver({kind:'close',from,channel,seq:1});await deliver({kind:'open',from,channel,seq:0});
+    await deliver({kind:'open',from,channel:'c'.repeat(32),seq:0});await wait(()=>created>0);
+    assert.equal(created,1);
+  }finally{host.destroy();}
+});
