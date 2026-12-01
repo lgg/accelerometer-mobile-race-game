@@ -262,3 +262,14 @@ test('sixteen racers score concurrently, reconnect in a full room and receive fi
   s.clock.advance(500);assert.equal(phones[0].get('result-title').textContent,'You win!');assert(phones.slice(1).every(p=>p.get('race-result').dataset.outcome==='loser'));
   phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
 });
+
+test('sixteen-player ordinary WebRTC room accepts its full roster and reconnects',async()=>{
+  const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);
+  host.go('host');host.get('compat').checked=false;host.get('max-players').value='16';await host.submit();clock.advance(10);
+  const room=host.get('invite-code').value;assert(room.startsWith('mr-')&&!room.startsWith('mr-r-'));
+  const s={clock,transport,host,room},phones=[];for(let i=0;i<16;i++)phones.push(await join(s,false));
+  assert(phones.every(p=>p.get('connection-status').textContent==='Connected to host'));assert.equal(host.get('lanes').children.length,16);
+  const extra=await join(s,false);assert(extra.get('connection-status').textContent.includes('Room is full'));
+  transport.peers[1].outage();clock.advance(7000);assert.equal(phones[0].get('connection-status').textContent,'Connected to host');assert.equal(host.get('lanes').children.length,16);
+  phones.forEach(p=>p.go('home'));extra.go('home');host.go('home');clock.advance(20);assert.equal(clock.count,0);
+});
