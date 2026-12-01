@@ -1,5 +1,5 @@
 import {createRace} from './engine.mjs?v=1.0.12';
-import {motionFilter,isMobileDevice,MOTION_TICK,requestVibration} from './motion.mjs?v=1.0.12';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.12';
 import {validateState, parseInvite, acceptState} from './protocol.mjs?v=1.0.12';
 import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.12';
 import {createRelayPeer} from './relay.mjs?v=1.0.12';

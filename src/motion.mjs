@@ -22,11 +22,11 @@ export function motionFilter({noise=.9,ceiling=9,interval=MOTION_TICK}={}){
       for(const k of ["x","y","z"])gravity[k]+=alpha*(g[k]-gravity[k]);
       a={x:g.x-gravity.x,y:g.y-gravity.y,z:g.z-gravity.z};
     }
-    const magnitude=Math.min(ceiling,Math.hypot(a.x,a.y,a.z));
+    const physicalMagnitude=Math.hypot(a.x,a.y,a.z),magnitude=Math.min(ceiling,physicalMagnitude);
     const intensity=Math.max(0,Math.min(1,(magnitude-noise)/(ceiling-noise)));
     // Integrate physical movement over elapsed time, not the number of browser events.
     if(dt>0){credit=Math.min(5,credit+intensity*4*dt/interval);dtAvg=dtAvg===null?dt:dtAvg*.9+dt*.1;}
-    level+=(magnitude-level)*(1-Math.exp(-(dt||16)/110));peak=Math.max(peak,magnitude);last=now;
+    level+=(magnitude-level)*(1-Math.exp(-(dt||16)/110));peak=Math.max(peak,physicalMagnitude);last=now;
     return {available:true,intensity:Math.max(0,Math.min(1,(level-noise)/(ceiling-noise))),level,source};
   }
   function take(now){

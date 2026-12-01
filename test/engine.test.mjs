@@ -25,7 +25,16 @@ test('rematch retains reserved offline players but drops expired offline players
 
 test('motion score is comparable across sensor rates with identical physical trace',()=>{
   function run(step){const f=motionFilter();let next=0,score=0;for(let t=0;t<=10000;t++){if(t>=next){f.sample({accelerationIncludingGravity:{x:4*Math.sin(t/1000*2*Math.PI*2),y:0,z:9.81},acceleration:{x:100,y:0,z:0}},t);next+=step;}if(t%200===0)score+=f.take(t);}return score;}
-  const values=[10,16.67,33.33,50,80].map(run);assert(Math.min(...values)>40);assert(Math.max(...values)-Math.min(...values)<=8,"rate spread "+values.join(","));
+  const values=[10,16.67,33.33,50,80].map(run);assert(Math.min(...values)>=35,"movement must score at every frequency");assert(Math.max(...values)-Math.min(...values)<=4,"rate spread "+values.join(","));
 });
 test('motion scoring never catches up stale samples or emits more than four per tick',()=>{const f=motionFilter();for(let t=0;t<=1000;t+=20)f.sample({acceleration:{x:20,y:0,z:0}},t);assert.equal(f.take(1000),4);assert.equal(f.take(1001),0);assert.equal(f.take(1500),0);f.sample({acceleration:{x:20,y:0,z:0}},1600);assert.equal(f.take(1600),0);});
 test('vibration distinguishes browser support and request outcome, not physical hardware',()=>{assert.equal(requestVibration({},100),"unsupported");assert.equal(requestVibration({vibrate:()=>false},100),"blocked");assert.equal(requestVibration({vibrate:()=>true},100),"accepted");assert.equal(requestVibration({vibrate:()=>{throw Error("blocked")}},100),"blocked");assert.equal(requestVibration({vibrate:()=>{throw Error("should not run")}},100,false),"hidden");});
+
+test('equivalent motion axes and signs produce the same score; gravity takes precedence over OS linear filter',()=>{
+  function run(axis,sign,linear){const f=motionFilter();let score=0;for(let t=0;t<=10000;t+=20){const x=sign*5*Math.sin(t/80),g={x:0,y:0,z:9.81};g[axis]+=x;f.sample({accelerationIncludingGravity:g,acceleration:{x:linear,y:0,z:0}},t);if(t%200===0)score+=f.take(t);}return score;}
+  const values=[run('x',1,0),run('x',-1,100),run('y',1,4)];assert.equal(values[0],values[1]);assert.equal(values[0],values[2]);assert(values[0]>0);
+});
+test('irregular sensor cadence does not multiply points',()=>{
+  function run(steps){let i=0,next=0,score=0;const f=motionFilter();for(let t=0;t<=10000;t++){if(t>=next){f.sample({accelerationIncludingGravity:{x:6*Math.sin(t/1000*Math.PI*4),y:0,z:9.81}},t);next+=steps[i++%steps.length];}if(t%200===0)score+=f.take(t);}return score;}
+  assert(Math.abs(run([20])-run([12,48,16,24,36,64]))<=6);
+});

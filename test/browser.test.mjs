@@ -198,3 +198,15 @@ test('mobile vibration test and start cue invoke supported browser API',async()=
   assert(!phone.get('test-vibration').hidden);phone.get('test-vibration').onclick();assert.equal(patterns.length,1);assert(phone.get('vibration-status').textContent.includes('accepted'));
   s.host.get('start').onclick();s.clock.advance(3500);assert(patterns.includes(180));phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('already-granted motion permission never requests permission when valid samples arrive',async()=>{
+  const s=await setup();let requests=0;const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:true,motionApi:{requestPermission:async()=>{requests++;return 'granted';}}});phone.go('join');phone.get('room-code').value=s.room;await phone.submit();s.clock.advance(50);
+  for(let i=0;i<150;i++){s.clock.advance(20);phone.listeners.get('devicemotion')({accelerationIncludingGravity:{x:0,y:0,z:9.81}});}
+  assert.equal(requests,0);assert(phone.get('motion').hidden);assert(phone.get('motion-alert').hidden);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('motion permission denial preserves a visible retry and never enables unavailable sensor',async()=>{
+  const s=await setup();const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:true,motionApi:{requestPermission:async()=> 'denied'}});phone.go('join');phone.get('room-code').value=s.room;await phone.submit();s.clock.advance(2300);
+  await phone.get('motion').onclick();assert(!phone.get('motion').hidden);assert(!phone.get('motion-alert').hidden);assert(phone.get('motion-alert-text').textContent.includes('denied'));
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
