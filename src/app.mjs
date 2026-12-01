@@ -1,0 +1,311 @@
+import {createRace} from './engine.mjs';
+import {motionFilter} from './motion.mjs';
+function boot(){
+  const $=id=>document.getElementById(id);
+  const now=()=>performance.now();
+  const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+  const validRoom=s=>/^mr-[a-f0-9]{32}$/.test(s);
+  const validToken=s=>typeof s==="string"&&/^[a-f0-9]{32}$/.test(s);
+  const libraries=new Map();
+  function loadScript(name,url,check){
+    if(check())return Promise.resolve();
+    if(libraries.has(name))return libraries.get(name);
+    const promise=new Promise((resolve,reject)=>{
+      const script=document.createElement("script");script.src=url;script.async=true;script.crossOrigin="anonymous";
+      const fail=()=>{clearTimeout(timer);script.remove();reject(new Error(name+" could not load. Check your internet connection and retry."));};
+      const timer=setTimeout(fail,12000);
+      script.onerror=fail;script.onload=()=>{clearTimeout(timer);if(check())resolve();else fail();};
+      document.head.append(script);
+    }).catch(error=>{libraries.delete(name);throw error;});
+    libraries.set(name,promise);return promise;
+  }
+  const loadPeer=()=>loadScript("PeerJS","https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js",()=>typeof window.Peer==="function");
+  const loadQR=()=>loadScript("QR library","https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js",()=>typeof window.qrcode==="function");
+  let session=null,mode="home",generation=0,theme="dark",audio=null;
+  try{theme=localStorage.getItem("motionrace-theme")==="light"?"light":"dark";}catch{}
+  function applyTheme(){
+    document.documentElement.dataset.theme=theme;$("theme").textContent=theme==="dark"?"☀ Light":"☾ Dark";
+    $("theme").setAttribute("aria-label","Switch to "+(theme==="dark"?"light":"dark")+" theme");
+    document.querySelector('meta[name="theme-color"]').content=theme==="dark"?"#10141e":"#f4f7fa";
+    try{localStorage.setItem("motionrace-theme",theme);}catch{}
+  }
+  applyTheme();$("theme").onclick=()=>{theme=theme==="dark"?"light":"dark";applyTheme();};
+  function show(id){for(const x of ["home","setup","game"])$(x).hidden=x!==id;window.scrollTo(0,0);}
+  function status(msg){$("setup-status").textContent=msg;}
+  function active(s){return session===s&&!s.closed;}
+  function safeSend(conn,data){if(conn?.open)try{conn.send(data);}catch{}}
+  function stopSession(){
+    generation++;
+    const s=session;session=null;if(!s)return;
+    s.closed=true;clearInterval(s.loop);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.sensorTimer);clearTimeout(s.reconnectSignal);
+    if(s.motionHandler)window.removeEventListener("devicemotion",s.motionHandler);
+    if(s.wake)Promise.resolve(s.wake.release()).catch(()=>{});
+    for(const c of s.connections||[])try{c.close();}catch{}
+    try{s.conn?.close();s.peer?.destroy();}catch{}
+  }
+  function cleanURL(){if(location.search||location.hash)try{history.replaceState(null,"",location.pathname);}catch{}}
+  function go(next,room=""){
+    if(next==="home"&&session&&session.state&&["running","countdown"].includes(session.state.phase)&&!confirm("Leave the current race?"))return;
+    stopSession();mode=next;if(next==="home"){cleanURL();show("home");return;}
+    $("setup-title").textContent={host:"Host a game",join:"Join a game",solo:"Solo race"}[next];
+    $("setup-desc").textContent={host:"Open this screen on a computer or TV, then invite friends.",join:"Enter the room code from the host screen.",solo:"Race against bots using motion, touch or your keyboard."}[next];
+    $("room-fields").hidden=next!=="join";$("race-fields").hidden=next==="join";$("bot-field").hidden=next!=="solo";
+    $("room-code").required=next==="join";$("room-code").value=room;$("submit").disabled=false;
+    $("submit").textContent={host:"Create room",join:"Connect",solo:"Play solo"}[next];status("");show("setup");
+  }
+  document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
+  function audioUnlock(){
+    if(!$("sound").checked)return;
+    try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;audio||=new Audio();if(audio.state==="suspended")audio.resume().catch(()=>{});}catch{}
+  }
+  function signal(kind){
+    if($("feedback").checked){
+      if(typeof navigator.vibrate==="function")try{navigator.vibrate(kind==="finish"?[100,70,100]:70);}catch{}
+      const panel=$("controller");panel.classList.remove("flash");void panel.offsetWidth;panel.classList.add("flash");
+    }
+    if($("sound").checked&&audio?.state==="running")try{
+      const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
+      osc.type="sine";osc.frequency.setValueAtTime(kind==="finish"?740:440,t);osc.frequency.exponentialRampToValueAtTime(kind==="finish"?1100:660,t+.16);
+      gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.09,t+.025);gain.gain.exponentialRampToValueAtTime(.0001,t+.22);
+      osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+.23);
+    }catch{}
+  }
+  $("sound").addEventListener("change",audioUnlock);
+  function openGame(s){
+    $("mode-label").textContent={host:"HOST SCREEN",join:"PLAYER CONTROLLER",solo:"SOLO MODE"}[s.mode];
+    $("host-controls").hidden=s.mode==="join";$("invite").hidden=s.mode!=="host";$("controller").hidden=s.mode==="host";
+    $("lanes").replaceChildren();s.lanes=new Map();
+    $("race-title").textContent="Waiting for racers";$("race-status").textContent="";$("timer").textContent="—";$("start").disabled=true;$("again").hidden=true;$("start").hidden=false;
+    $("boost").disabled=true;$("controller-title").textContent="Ready?";$("motion-status").textContent="Enable motion or use the button below.";$("motion").disabled=false;$("motion").textContent="Enable motion";$("meter").style.width="0%";
+    $("qr").replaceChildren();$("network-status").textContent="";show("game");
+  }
+  const phases=new Set(["lobby","countdown","running","finished"]),colors=new Set(["mint","blue","pink","gold"]);
+  function validateState(state){
+    return state&&phases.has(state.phase)&&Number.isSafeInteger(state.round)&&state.round>=0&&[60,100,150].includes(state.target)&&Number.isFinite(state.remaining)&&state.remaining>=0&&Array.isArray(state.players)&&state.players.length<=4&&new Set(state.players.map(p=>p?.id)).size===state.players.length&&state.players.every(p=>p&&typeof p.id==="string"&&p.id.length<=80&&typeof p.name==="string"&&p.name.length<=24&&colors.has(p.color)&&typeof p.connected==="boolean"&&typeof p.bot==="boolean"&&Number.isFinite(p.score)&&p.score>=0&&p.score<=state.target);
+  }
+  function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
+  function render(s,state){
+    if(!active(s)||!validateState(state))return;
+    const prev=s.state;s.state=state;
+    const me=state.players.find(p=>p.id===s.playerId),win=state.players.find(p=>p.id===state.winner);
+    const n=state.players.filter(p=>p.connected&&!p.bot).length;
+    const title={lobby:"Waiting for racers",countdown:"Get ready!",running:"Race in progress",finished:win?win.name+" wins!":"Round ended — no winner"}[state.phase];
+    if($("race-title").textContent!==title)$("race-title").textContent=title;
+    $("timer").textContent=["running","countdown"].includes(state.phase)?String(Math.ceil(state.remaining/1000)):"—";
+    const note=state.phase==="lobby"?n+" player"+(n===1?"":"s")+" ready · First to "+state.target+" points":state.phase==="countdown"?"Get your controller ready":state.phase==="running"?"First to "+state.target+" points wins":"Final scores · "+(win?"Congratulations!":"Tie, timeout with no score, or all players left.");
+    if($("race-status").textContent!==note)$("race-status").textContent=note;
+    for(const [id,lane] of s.lanes)if(!state.players.some(p=>p.id===id)){lane.root.remove();s.lanes.delete(id);}
+    for(const p of state.players){
+      let l=s.lanes.get(p.id);
+      if(!l){
+        const root=el("div","lane"),label=el("div","lane-label"),name=el("span"),score=el("span"),track=el("div","track"),trail=el("div","trail"),racer=el("div","racer","➜");
+        track.setAttribute("aria-hidden","true");label.append(name,score);track.append(trail,racer);root.append(label,track);$("lanes").append(root);
+        l={root,name,score,track,trail,racer};s.lanes.set(p.id,l);
+      }
+      const name=p.name+(p.id===s.playerId?" (you)":"")+(p.bot?" · BOT":"")+(p.connected?"":" · offline");
+      if(l.name.textContent!==name)l.name.textContent=name;
+      const score=p.score+" / "+state.target;if(l.score.textContent!==score)l.score.textContent=score;
+      const progress=p.score/state.target;l.track.style.setProperty("--lane","var(--"+p.color+")");l.track.style.setProperty("--progress",String(progress));l.trail.style.width=progress*100+"%";
+    }
+    if(s.mode!=="join"){
+      $("start").hidden=state.phase!=="lobby";$("start").disabled=n===0;$("again").hidden=state.phase!=="finished";
+    }
+    if(s.mode!=="host"){
+      const connected=s.mode==="solo"||s.ready&&s.conn?.open;
+      $("boost").disabled=!connected||!me?.connected||state.phase!=="running";
+      $("controller-title").textContent=!connected?"Connecting…":state.phase==="running"?"Go!":state.phase==="finished"?(state.winner===s.playerId?"You win!":win?"Nice race!":"Round over"):state.phase==="countdown"?"Get ready!":"Waiting for start";
+      if(prev&&(prev.round!==state.round||prev.phase!==state.phase)){
+        if(state.phase==="running"){s.filter.reset();signal("start");}
+        if(state.phase==="finished")signal("finish");
+      }
+      syncWake(s);
+    }
+  }
+  function publish(s){
+    if(!active(s)||!s.race)return;
+    const snapshot=s.race.snapshot(now());render(s,snapshot);
+    for(const [conn,record] of s.members||[])if(record) safeSend(conn,{type:"state",state:snapshot});
+  }
+  function pulse(s){
+    if(!active(s)||s.state?.phase!=="running"||now()-s.lastPulse<120)return;
+    s.lastPulse=now();
+    if(s.mode==="solo"){s.race.move(s.playerId,s.state.round,s.lastPulse);publish(s);}
+    else if(s.ready&&s.conn?.open)safeSend(s.conn,{type:"move",round:s.state.round});
+  }
+  $("boost").onclick=()=>{audioUnlock();if(session)pulse(session);};
+  window.addEventListener("keydown",event=>{
+    if(event.code!=="Space"||event.repeat||!session||$("boost").disabled||/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(event.target?.tagName||""))return;
+    event.preventDefault();audioUnlock();pulse(session);
+  });
+  async function syncWake(s){
+    const wanted=active(s)&&s.mode!=="host"&&s.state&&["countdown","running"].includes(s.state.phase)&&document.visibilityState==="visible";
+    if(!wanted){if(s.wake){const w=s.wake;s.wake=null;try{await w.release();}catch{}}return;}
+    if(!navigator.wakeLock||s.wake||s.wakePending||s.wakeDenied)return;
+    s.wakePending=true;try{
+      const lock=await navigator.wakeLock.request("screen");
+      if(!active(s)||!["running","countdown"].includes(s.state?.phase)||document.visibilityState!=="visible"){await lock.release();return;}
+      s.wake=lock;lock.addEventListener("release",()=>{if(s.wake===lock)s.wake=null;});
+    }catch{s.wakeDenied=true;}finally{s.wakePending=false;}
+  }
+  document.addEventListener("visibilitychange",()=>{if(session){session.wakeDenied=false;syncWake(session);}});
+  $("motion").onclick=async()=>{
+    const s=session;if(!s||s.mode==="host")return;audioUnlock();
+    if(s.motionHandler){window.removeEventListener("devicemotion",s.motionHandler);s.motionHandler=null;clearTimeout(s.sensorTimer);$("motion").textContent="Enable motion";$("motion-status").textContent="Motion off. Use Boost instead.";$("meter").style.width="0%";return;}
+    if(!window.isSecureContext||!window.DeviceMotionEvent){$("motion-status").textContent="Motion requires HTTPS and a supported device. Use Boost instead.";return;}
+    $("motion").disabled=true;
+    try{
+      if(typeof DeviceMotionEvent.requestPermission==="function"&&await DeviceMotionEvent.requestPermission()!=="granted")throw Error("Motion permission denied");
+      if(!active(s))return;s.filter.reset();let gotData=false;
+      s.motionHandler=event=>{
+        if(!active(s))return;
+        const reading=s.filter.sample(event,now());if(!reading.available)return;
+        if(!gotData){gotData=true;clearTimeout(s.sensorTimer);$("motion-status").textContent="Motion enabled. Use gentle movements to boost.";}
+        $("meter").style.width=Math.min(100,reading.level*5)+"%";
+        if(reading.pulse)pulse(s);
+      };
+      window.addEventListener("devicemotion",s.motionHandler,{passive:true});$("motion").textContent="Disable motion";$("motion-status").textContent="Waiting for sensor data…";
+      s.sensorTimer=setTimeout(()=>{if(active(s)&&!gotData)$("motion-status").textContent="No sensor readings yet. Check browser permissions or use Boost.";},3000);
+    }catch(error){if(active(s))$("motion-status").textContent=(error?.message||"Motion unavailable")+". Use Boost instead.";}
+    finally{if(active(s))$("motion").disabled=false;}
+  };
+  $("start").onclick=()=>{const s=session;if(!s?.race)return;audioUnlock();s.race.start(now());publish(s);};
+  $("again").onclick=()=>{const s=session;if(!s?.race)return;s.race.reset();if(s.mode==="host")for(const [token,id] of s.tokens)if(!s.race.snapshot(now()).players.some(p=>p.id===id))s.tokens.delete(token);publish(s);};
+  function makeSession(mode){return {mode,closed:false,lastPulse:-Infinity,filter:motionFilter(),connections:new Set(),members:new Map(),tokens:new Map(),lanes:new Map(),ready:false};}
+  function initLocal(s,race){s.race=race;openGame(s);publish(s);s.loop=setInterval(()=>{if(active(s)){s.race.tick(now());publish(s);}},100);}
+  function solo(s,opts){
+    s.playerId="solo";const race=createRace(opts);race.add(s.playerId,"You");
+    for(let i=0;i<Number($("bots").value);i++)race.add("bot-"+i,["Nova","Turbo","Pixel"][i],{bot:true});
+    initLocal(s,race);
+  }
+  function qrInvite(s,room){
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);
+    $("invite-link").value=url.href;$("invite-code").value=room;$("qr").textContent="Generating QR…";
+    loadQR().then(()=>{
+      if(!active(s))return;
+      const qr=window.qrcode(0,"M");qr.addData(url.href);qr.make();const count=qr.getModuleCount(),scale=5,margin=4;
+      const canvas=document.createElement("canvas");canvas.width=canvas.height=(count+margin*2)*scale;canvas.setAttribute("role","img");canvas.setAttribute("aria-label","Scan to join room");
+      const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#111";
+      for(let y=0;y<count;y++)for(let x=0;x<count;x++)if(qr.isDark(y,x))ctx.fillRect((x+margin)*scale,(y+margin)*scale,scale,scale);
+      $("qr").replaceChildren(canvas);
+    }).catch(()=>{if(active(s))$("qr").textContent="QR unavailable. Use the invite link or code.";});
+  }
+  async function copyField(id){
+    const field=$(id);try{await navigator.clipboard.writeText(field.value);$("network-status").textContent="Copied.";}
+    catch{field.focus();field.select();$("network-status").textContent="Select and copy the highlighted text.";}
+  }
+  $("copy").onclick=()=>copyField("invite-link");$("copy-code").onclick=()=>copyField("invite-code");
+  function hostConnection(s,c){
+    if(!active(s)||s.connections.size>=12){c.close();return;}
+    s.connections.add(c);let rec=null;let handshakeTimer=setTimeout(()=>{if(!rec)c.close();},8000);
+    c.on("data",msg=>{
+      if(!active(s)||!msg||typeof msg!=="object")return;
+      if(!rec){
+        if(msg.type!=="hello"||!validToken(msg.token)||typeof msg.name!=="string"||msg.name.length>24){safeSend(c,{type:"reject",reason:"Invalid player request."});setTimeout(()=>c.close(),300);return;}
+        let id=s.tokens.get(msg.token);
+        if(id&&s.race.snapshot(now()).players.some(p=>p.id===id)){
+          for(const [other,old] of s.members)if(old.id===id&&other!==c){s.members.delete(other);other.close();}
+          s.race.connection(id,true);
+        }else{
+          if(id)s.tokens.delete(msg.token);id=randomId();
+          if(!s.race.add(id,msg.name)){safeSend(c,{type:"reject",reason:"Room is full or a race has started. Try again in the lobby."});setTimeout(()=>c.close(),300);return;}
+          s.tokens.set(msg.token,id);
+        }
+        clearTimeout(handshakeTimer);rec={id,token:msg.token};s.members.set(c,rec);
+        safeSend(c,{type:"welcome",id});publish(s);return;
+      }
+      if(s.members.get(c)!==rec)return;
+      if(msg.type==="move"&&Number.isSafeInteger(msg.round))s.race.move(rec.id,msg.round,now());
+    });
+    function closed(){
+      clearTimeout(handshakeTimer);s.connections.delete(c);
+      if(!active(s)||!rec||s.members.get(c)!==rec)return;
+      s.members.delete(c);s.race.connection(rec.id,false);
+      if(!s.race.snapshot(now()).players.some(p=>p.id===rec.id))s.tokens.delete(rec.token);
+      publish(s);
+    }
+    c.on("close",closed);c.on("error",()=>{closed();try{c.close();}catch{}});
+  }
+  function retrySignal(s){
+    if(!active(s)||!s.peer||s.peer.destroyed)return;
+    clearTimeout(s.reconnectSignal);
+    s.reconnectSignal=setTimeout(()=>{if(active(s)&&s.peer.disconnected&&!s.peer.destroyed){try{s.peer.reconnect();}catch{retrySignal(s);}}},2500);
+  }
+  function failSetup(s,msg){
+    if(!active(s))return;stopSession();show("setup");$("submit").disabled=false;status(msg);
+  }
+  function host(s,opts){
+    const room="mr-"+randomId();s.room=room;const peer=s.peer=new window.Peer(room,{debug:0});
+    s.connectTimeout=setTimeout(()=>failSetup(s,"Could not create room. Check the signaling service and try again."),18000);
+    peer.on("connection",c=>{if(s.race)hostConnection(s,c);else c.close();});
+    peer.on("open",()=>{
+      if(!active(s))return;
+      if(!s.race){clearTimeout(s.connectTimeout);initLocal(s,createRace(opts));qrInvite(s,room);}
+      $("network-status").textContent="Room online · direct WebRTC connection when possible.";
+    });
+    peer.on("disconnected",()=>{if(!active(s))return;if(s.race)$("network-status").textContent="Signaling disconnected. Existing players may still be connected; retrying…";retrySignal(s);});
+    peer.on("error",error=>{
+      if(!active(s))return;
+      if(!s.race){failSetup(s,"Room creation failed: "+(error.type||"network error"));return;}
+      $("network-status").textContent="Signaling issue: "+(error.type||"network error");
+      if(peer.destroyed)$("network-status").textContent+=". Leave and create a new room.";
+      else if(peer.disconnected)retrySignal(s);
+    });
+  }
+  function join(s,room,name){
+    s.room=room;s.token=randomId();s.name=name;s.attempt=0;s.peer=new window.Peer(undefined,{debug:0});
+    openGame(s);$("motion-status").textContent="Connecting to host…";
+    function connect(){
+      if(!active(s)||s.peer.destroyed||s.peer.disconnected||s.conn)return;
+      clearTimeout(s.retry);s.ready=false;$("controller-title").textContent="Connecting…";$("boost").disabled=true;
+      const c=s.conn=s.peer.connect(room,{reliable:true,serialization:"json"});s.connections.add(c);
+      const current=()=>active(s)&&s.conn===c;
+      function lost(reason){
+        if(!current())return;clearTimeout(s.connectTimeout);s.ready=false;s.conn=null;s.connections.delete(c);
+        try{c.close();}catch{}
+        $("boost").disabled=true;$("controller-title").textContent="Connection lost";$("motion-status").textContent=reason;
+        if(s.rejected)return;
+        s.attempt++;if(s.attempt>5){$("motion-status").textContent="Unable to reach host. Leave and join again using a fresh invite.";return;}
+        s.retry=setTimeout(connect,Math.min(8000,1000*2**(s.attempt-1)));
+      }
+      s.connectTimeout=setTimeout(()=>lost("Connection timed out. Retrying…"),12000);
+      c.on("open",()=>{if(current())safeSend(c,{type:"hello",token:s.token,name});});
+      c.on("data",msg=>{
+        if(!current()||!msg||typeof msg!=="object")return;
+        if(msg.type==="reject"){s.rejected=true;lost(String(msg.reason||"Host rejected connection").slice(0,180));return;}
+        if(msg.type==="welcome"&&validToken(msg.id)){
+          clearTimeout(s.connectTimeout);s.ready=true;s.attempt=0;s.playerId=msg.id;
+          $("motion-status").textContent=s.motionHandler?"Motion enabled. Use gentle movements.":"Connected! Enable motion or use Boost.";return;
+        }
+        if(msg.type==="state"&&s.ready)render(s,msg.state);
+      });
+      c.on("close",()=>lost("Connection lost. Reconnecting…"));c.on("error",()=>lost("Connection error. Reconnecting…"));
+      s.loseConnection=lost;
+    }
+    s.connectTimeout=setTimeout(()=>{if(active(s)&&!s.conn)failSetup(s,"Signaling service unavailable. Please try again.");},18000);
+    s.peer.on("open",()=>{if(!active(s))return;clearTimeout(s.connectTimeout);if(!s.conn&&!s.rejected)connect();});
+    s.peer.on("disconnected",()=>{if(active(s))retrySignal(s);});
+    s.peer.on("error",error=>{
+      if(!active(s))return;
+      if(s.peer.destroyed){failSetup(s,"Unable to connect: "+(error.type||"network error"));return;}
+      if(error.type==="peer-unavailable"&&s.conn&&!s.ready)s.loseConnection?.("Host not found. Retrying…");
+      else if(s.peer.disconnected)retrySignal(s);
+    });
+  }
+  $("settings").onsubmit=async event=>{
+    event.preventDefault();if(session)return;audioUnlock();const selected=mode,room=$("room-code").value.trim().toLowerCase(),name=$("nickname").value.trim().slice(0,24)||"Racer";
+    if(selected==="join"&&!validRoom(room)){status("Enter the full room code from the host screen.");return;}
+    const opts={target:Number($("target").value),seconds:Number($("duration").value)};
+    const s=session=makeSession(selected),g=++generation;$("submit").disabled=true;
+    try{
+      if(selected==="solo"){solo(s,opts);return;}
+      status("Connecting to the signaling service…");await loadPeer();
+      if(!active(s)||g!==generation)return;
+      if(!window.RTCPeerConnection)throw Error("WebRTC is not supported in this browser.");
+      if(selected==="host")host(s,opts);else join(s,room,name);
+    }catch(error){failSetup(s,error.message||"Unable to start");}
+  };
+  window.addEventListener("pagehide",stopSession);
+  window.addEventListener("pageshow",event=>{if(event.persisted){stopSession();mode="home";show("home");}});
+  const room=new URLSearchParams(location.search).get("room");if(room&&validRoom(room))go("join",room);else show("home");
+}
+boot();

@@ -1,0 +1,48 @@
+# Accelerometer Mobile Race Game
+
+**Motion Race** — turn your smartphone into a race controller and compete with friends or bots.
+
+[Play online (after Pages is enabled)](https://lgg.github.io/accelerometer-mobile-race-game/)
+
+## Play
+
+- **Host a game:** open on a big screen, choose the finish score and time limit, share a QR code or room link with up to four players, then start the round.
+- **Join a game:** scan the QR code or enter the room code on your phone. Enable motion or use Boost. Hold your device securely; gentle controlled movements are sufficient.
+- **Solo demo:** race against one to three bots using motion, touch or Space. No external service required.
+- Dark theme by default; switch to light anytime. Theme is stored locally.
+
+## Deploy to GitHub Pages
+
+In [Settings → Pages](https://github.com/lgg/accelerometer-mobile-race-game/settings/pages), choose **Deploy from a branch**, **master**, **/ (root)**, then Save. No build, Node server, database, or custom CI workflow needed. Enable HTTPS.
+
+All local paths are relative to the project root. `.nojekyll` prevents Jekyll processing.
+
+## Develop
+
+```sh
+python3 -m http.server 8000
+# Open http://localhost:8000/
+npm run check
+npm test
+```
+
+Localhost is a secure context on the same device. For testing on a separate phone, use HTTPS (e.g. GitHub Pages); an ordinary HTTP LAN address may block motion sensors. Node 20+ is used only for tests.
+
+## Architecture
+
+- Vanilla HTML, CSS and JavaScript ES modules.
+- Host-authoritative game engine; per-player rate limit, round validation, fixed score increments, a three-second countdown, timeout, winner/tie detection, reconnect and rematches.
+- PeerJS 1.5.5 with PeerServer Cloud for signaling; QR generation via qrcode-generator 1.4.4. Both are loaded on demand from jsDelivr with pinned versions. Solo does not load either.
+- Host assigns identity per connection; random invitation ID and reconnect token. The invitation is a capability: anyone with the link may join an open lobby. This is a casual party game, not a cheat-proof competition.
+- WebRTC transports game messages. No custom backend. Signaling and STUN/TURN availability are external dependencies; some networks may require a TURN relay. A host must stay open in the foreground. Public cloud availability is not guaranteed. A host disconnect is not migrated to another player.
+- Sensors use native DeviceMotion, permission requests, gravity fallback, magnitude threshold and hysteresis. Screen Wake Lock is best effort. Sensor values are processed locally; only discrete boost events are transmitted.
+- iOS: WebKit supports native haptic feedback on direct interaction with an HTML switch since Safari 18. Programmatic switch-click workarounds were reportedly patched in iOS 26.5. The Feedback and Sound switches are actual native switch controls; no fake or guaranteed programmatic vibration on iOS. Android uses navigator.vibrate where available; audio and visual cues supplement start and finish. Audio requires user activation.
+- No analytics or accounts. CDN/signaling providers necessarily see connection metadata.
+
+## Browser verification
+
+Target: current Chrome/Edge, Firefox and Safari on desktop; Chrome on Android and Safari on iOS. See [manual test matrix](TESTING.md). Real-device motion, haptics, and multi-network connections still require validation.
+
+References: [PeerServer Cloud](https://peerjs.com/server/cloud), [DeviceMotion permission](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent/requestPermission_static), [WebKit Safari 18](https://webkit.org/blog/15865/webkit-features-in-safari-18-0/), [iOS 26.5 haptics issue](https://github.com/flarum/framework/issues/4694).
+
+MIT licensed. All artwork in this repository is original CSS/SVG; no old project assets are required.
