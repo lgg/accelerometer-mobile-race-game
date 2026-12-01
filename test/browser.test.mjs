@@ -217,3 +217,27 @@ test('short code connects to same room and long invitation remains valid',async(
   const long=await join(s,false);assert.equal(long.get('connection-status').textContent,'Connected to host');
   phone.go('home');long.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('result banner distinguishes winner and loser and clears on rematch',async()=>{
+  const s=await setup();const first=await join(s,false),second=await join(s,false);
+  assert(first.get('race-result').hidden);assert(second.get('race-result').hidden);
+  s.host.get('start').onclick();s.clock.advance(3500);
+  for(let i=0;i<50;i++){first.get('boost').onclick();s.clock.advance(160);}
+  assert(!first.get('race-result').hidden);assert.equal(first.get('result-title').textContent,'You win!');assert.equal(first.get('race-result').dataset.outcome,'winner');assert.equal(first.get('controller-title').textContent,'Race complete');
+  assert(!second.get('race-result').hidden);assert.equal(second.get('result-title').textContent,'Good luck next time!');assert.equal(second.get('race-result').dataset.outcome,'loser');assert.equal(s.host.get('race-result').dataset.outcome,'winner');
+  s.host.get('again').onclick();s.clock.advance(300);assert(first.get('race-result').hidden);assert(second.get('race-result').hidden);assert(s.host.get('race-result').hidden);
+  first.go('home');second.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('timeout without a winner is neutral, not a defeat',async()=>{
+  const s=await setup();const phone=await join(s,false);s.host.get('start').onclick();s.clock.advance(64000);
+  assert(!phone.get('race-result').hidden);assert.equal(phone.get('race-result').dataset.outcome,'neutral');assert.equal(phone.get('result-title').textContent,'Round over!');
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('blank names assigned by host remain distinct through reconnection',async()=>{
+  const s=await setup();const phones=[];
+  for(const name of ['','   ']){const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:false});phone.go('join');phone.get('room-code').value=s.room;phone.get('nickname').value=name;await phone.submit();s.clock.advance(50);phones.push(phone);}
+  const names=()=>s.host.get('lanes').children.map(l=>l.children[0].children[0].textContent);
+  const original=names();assert.equal(original.length,2);assert(original[0]!==original[1]);assert(original.every(n=>n!=='Racer'));
+  s.transport.peers[1].outage();s.clock.advance(10000);assert.equal(phones[0].get('connection-status').textContent,'Connected to host');assert.equal(names().join('|'),original.join('|'));
+  phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});

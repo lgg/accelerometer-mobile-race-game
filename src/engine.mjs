@@ -1,3 +1,10 @@
+export const RACER_NAMES=Object.freeze(["Dom Toretto","Brian O'Conner","Letty Ortiz","Han Lue","Roman Pearce","Tej Parker","Mia Toretto","Gisele Yashar","Suki","Sean Boswell","Twinkie","Takashi (DK)","Deckard Shaw","Hobbs","Jakob Toretto","Cole Trickle","Lightning McQueen","Chick Hicks","Doc Hudson","Cruz Ramirez","Speed Racer","Racer X","Takumi Fujiwara","Keisuke Takahashi","Michael Schumacher","Ayrton Senna","Lewis Hamilton","Max Verstappen","Fernando Alonso","Sebastian Vettel","Niki Lauda","Kimi Räikkönen"]);
+export function randomRacerName(used=[],random=Math.random){
+  const excluded=new Set(used.map(name=>name.toLowerCase()));
+  const available=RACER_NAMES.filter(name=>!excluded.has(name.toLowerCase()));
+  const pool=available.length?available:RACER_NAMES;
+  return pool[Math.min(pool.length-1,Math.max(0,Math.floor(random()*pool.length)))];
+}
 export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.random,allowReconnect=false}={}){
   if(![60,100,150].includes(target)||![30,45,60].includes(seconds)||!Number.isInteger(maxPlayers)||maxPlayers<1||maxPlayers>4)throw Error("Invalid settings");
   let phase="lobby", round=0, startAt=0, endAt=0, winner=null, players=new Map();
@@ -5,7 +12,8 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
   function add(id,name,{bot=false,connected=true}={}){
     if(phase!=="lobby"||players.size>=maxPlayers||typeof id!=="string"||!id||id.length>80||players.has(id)||typeof bot!=="boolean")return false;
     const slot=colors.findIndex(c=>![...players.values()].some(p=>p.color===c));
-    players.set(id,{id,name:String(name||"Racer").trim().slice(0,24)||"Racer",color:colors[slot],bot,connected:Boolean(connected),score:0,last:-Infinity});return true;
+    const assigned=String(name??"").trim().slice(0,24)||randomRacerName([...players.values()].map(p=>p.name),random);
+    players.set(id,{id,name:assigned,color:colors[slot],bot,connected:Boolean(connected),score:0,last:-Infinity});return true;
   }
   function connection(id,connected,{preserve=false}={}){
     const p=players.get(id);if(!p||p.bot)return false;

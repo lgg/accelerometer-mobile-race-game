@@ -38,3 +38,10 @@ test('irregular sensor cadence does not multiply points',()=>{
   function run(steps){let i=0,next=0,score=0;const f=motionFilter();for(let t=0;t<=10000;t++){if(t>=next){f.sample({accelerationIncludingGravity:{x:6*Math.sin(t/1000*Math.PI*4),y:0,z:9.81}},t);next+=steps[i++%steps.length];}if(t%200===0)score+=f.take(t);}return score;}
   assert(Math.abs(run([20])-run([12,48,16,24,36,64]))<=6);
 });
+
+import {RACER_NAMES,randomRacerName} from '../src/engine.mjs';
+test('blank nicknames select distinct racing names without changing explicit names',()=>{
+  const r=createRace({random:()=>0});assert(r.add('a',''));assert(r.add('b','   '));assert(r.add('c','Custom'));assert(r.add('d','Racer'));
+  const names=r.snapshot(0).players.map(p=>p.name);assert.equal(names[0],RACER_NAMES[0]);assert.equal(names[1],RACER_NAMES[1]);assert.equal(names[2],'Custom');assert.equal(names[3],'Racer');assert(RACER_NAMES.every(n=>n.length<=24));assert.equal(randomRacerName([RACER_NAMES[0].toLowerCase()],()=>0),RACER_NAMES[1]);
+  r.connection('a',false,{preserve:true});r.connection('a',true);assert.equal(r.snapshot(0).players[0].name,names[0]);
+});

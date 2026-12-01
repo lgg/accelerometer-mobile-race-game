@@ -53,3 +53,6 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 
 - [ ] Join via eight digits with leading zeros, spaces or no separators, full link/QR, either transport. Directory unavailable does not stop a full-link connection. Verify host exit removes the live lookup; collision prompts QR fallback.
 - [ ] Expand all panels in dark/light themes at mobile and desktop widths; keyboard focus and native open/close semantics. Vibration test visible on mobile even when unsupported.
+
+- [ ] Winner and loser see different result banners above Live Race; no-winner round shows a neutral result; new round clears the banner. Check mobile/desktop and both themes.
+- [ ] Empty and whitespace-only nicknames receive distinct themed names; explicit names are unchanged and reconnect preserves the assigned name.

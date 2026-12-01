@@ -109,3 +109,7 @@ The sensor peak diagnostic is the unclamped estimated acceleration, whereas disp
 Hosts display a random eight-digit code in two groups of four. Players can type digits without separators, or paste the full invitation. A temporary MQTT request/reply directory resolves short codes to full room IDs for either transport; no retained mappings or extra backend. It is best effort, and duplicate active codes detected during lookup require QR/link instead. Short codes have only 100 million possibilities and are not private credentials; the full link retains its random 128-bit identifier. The existing game protocol and scoring are unchanged. All expandable panels share a responsive native disclosure style. Mobile vibration test is visible even if unsupported and reports actual API availability (not physical haptic success).
 
 A direct native switch haptic test is shown on unsupported iOS browsers. It is not a workaround for automatic race vibration. The directory uses a domain-separated key and never retains broker records.
+
+## v1.0.14
+
+A separate result banner above Live Race shows the player's victory, defeat or a neutral no-winner result; the host sees the winner. The banner disappears on a new round. Empty or whitespace-only nicknames receive a randomly chosen racing character or driver name, excluding names already used in the room. Explicit nicknames are preserved. Reconnecting players retain their assigned identity. No wire protocol, motion or transport changes.

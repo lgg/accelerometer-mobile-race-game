@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.0.13';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.13';
-import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode} from './protocol.mjs?v=1.0.13';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.13';
-import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.0.13';
+import {createRace} from './engine.mjs?v=1.0.14';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.14';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode} from './protocol.mjs?v=1.0.14';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.14';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.0.14';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -84,16 +84,27 @@ function boot(){
   function openGame(s){
     $("mode-label").textContent={host:"HOST SCREEN",join:"PLAYER CONTROLLER",solo:"SOLO MODE"}[s.mode];
     $("host-controls").hidden=s.mode==="join";$("invite").hidden=s.mode!=="host";$("controller").hidden=s.mode==="host";
-    $("lanes").replaceChildren();s.lanes=new Map();
+    $("lanes").replaceChildren();s.lanes=new Map();$("race-result").hidden=true;$("race-result").dataset.outcome="";$("result-title").textContent="";$("result-message").textContent="";
     $("race-title").textContent="Waiting for racers";$("race-status").textContent="";$("timer").textContent="—";$("start").disabled=true;$("again").hidden=true;$("start").hidden=false;
     $("retry-host").hidden=true;$("retry-connection").hidden=true;$("boost").disabled=true;$("boost").hidden=mobile;$("motion").hidden=true;$("motion-alert").hidden=true;$("motion-meter").hidden=!mobile;$("controller-title").textContent="Ready?";$("motion-status").textContent=mobile?"Checking motion sensor…":"Use Space or Boost during the race.";$("motion").disabled=false;$("motion").textContent="Enable motion";$("meter").style.width="0%";
     $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;$("host-diagnostics").textContent="";$("join-diagnostics").textContent="";$("sensor-diagnostics").textContent="";$("test-vibration").hidden=!mobile;$("vibration-status").textContent=mobile?(typeof navigator.vibrate==="function"?"Test vibration to check device feedback.":"Automatic vibration is not supported in this browser. The test will report support."):"";$("motion-details").hidden=!mobile;$("native-haptic-test").hidden=!mobile||typeof navigator.vibrate==="function"||!(/iPhone|iPad|iPod/i.test(navigator.userAgent||"")||(/Mac/i.test(navigator.platform||"")&&(navigator.maxTouchPoints||0)>1));show("game");if(mobile&&s.mode!=="host")startMotion(s);
   }
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
+  function renderResult(s,state,me,win){
+    const panel=$("race-result");
+    if(state.phase!=="finished"||s.mode!=="host"&&!me){panel.hidden=true;return;}
+    const outcome=s.mode==="host"?(win?"winner":"neutral"):!win?"neutral":state.winner===s.playerId?"winner":"loser";
+    const title=outcome==="winner"?(s.mode==="host"?win.name+" wins!":"You win!"):outcome==="loser"?"Good luck next time!":"Round over!";
+    const message=s.mode==="host"?(win?win.score+" points · What a race!":"No winner this round. Ready for a rematch?"):outcome==="winner"?me.score+" points · You left the competition in the dust!":outcome==="loser"?(win.name+" takes the win. More turbo next time!"):("No winner this round. Bring on the rematch!");
+    if($("result-title").textContent!==title)$("result-title").textContent=title;
+    if($("result-message").textContent!==message)$("result-message").textContent=message;
+    panel.dataset.outcome=outcome;panel.hidden=false;
+  }
   function render(s,state){
     if(!active(s)||!validateState(state))return;
     const prev=s.state;if(!acceptState(prev,state))return;s.state=state;
     const me=state.players.find(p=>p.id===s.playerId),win=state.players.find(p=>p.id===state.winner);
+    renderResult(s,state,me,win);
     const n=state.players.filter(p=>p.connected&&!p.bot).length;
     const title={lobby:"Waiting for racers",countdown:"Get ready!",running:"Race in progress",finished:win?win.name+" wins!":"Round ended — no winner"}[state.phase];
     if($("race-title").textContent!==title)$("race-title").textContent=title;
@@ -119,7 +130,7 @@ function boot(){
     if(s.mode!=="host"){
       const connected=s.mode==="solo"||s.ready&&s.conn?.open&&!s.awaitingFresh&&!s.offline;
       const wasMoving=s.canMove;s.canMove=Boolean(connected&&me?.connected&&state.phase==="running"&&document.visibilityState==="visible");if(mobile&&(!s.canMove||!wasMoving))s.filter.clearCredit();$("boost").disabled=mobile||!s.canMove;
-      $("controller-title").textContent=!connected?"Connecting…":!me?"Waiting for registration":state.phase==="running"?"Go!":state.phase==="finished"?(state.winner===s.playerId?"You win!":win?"Nice race!":"Round over"):state.phase==="countdown"?"Get ready!":"Waiting for start";
+      $("controller-title").textContent=!connected?"Connecting…":!me?"Waiting for registration":state.phase==="running"?"Go!":state.phase==="finished"?"Race complete":state.phase==="countdown"?"Get ready!":"Waiting for start";
       if(!prev||prev.round!==state.round||prev.phase!==state.phase){
         if(state.phase==="running"){s.filter.clearCredit();s.lastPulse=-Infinity;if(s.startFeedback!==state.round){s.startFeedback=state.round;s.motionQuietUntil=now()+250;signal("start");}}else $("meter").style.width="0%";
         if(state.phase==="finished"&&s.finishFeedback!==state.round){s.finishFeedback=state.round;signal("finish");}
@@ -215,7 +226,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.13");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.14");
     $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
@@ -360,7 +371,7 @@ function boot(){
         s.attempt++;s.totalFailures=(s.totalFailures||0)+1;if(s.attempt>=MAX_ATTEMPTS||s.totalFailures>=6){finishJoin(s,"Connection retry limit reached. Check diagnostics or retry the same room.");return;}
         s.retry=setTimeout(connect,Math.min(8000,1000*2**(s.attempt-1)));
       }
-      function opened(){if(!current()||s.helloSent===c)return;s.helloSent=c;clearTimeout(s.connectTimeout);$("connection-status").textContent=(s.compat?"Relay channel":"Data channel")+" open · registering…";s.connectTimeout=setTimeout(()=>lost("Registration timed out. Retrying…"),REGISTER_TIMEOUT);const hello=()=>{if(current()&&!s.ready){safeSend(c,{type:"hello",token:s.token,name,version:PROTOCOL_VERSION,attempt});if(current()&&s.pendingId)safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}};s.helloTimer=setInterval(hello,1000);hello();}
+      function opened(){if(!current()||s.helloSent===c)return;s.helloSent=c;clearTimeout(s.connectTimeout);$("connection-status").textContent=(s.compat?"Relay channel":"Data channel")+" open · registering…";s.connectTimeout=setTimeout(()=>lost("Registration timed out. Retrying…"),REGISTER_TIMEOUT);const hello=()=>{if(current()&&!s.ready){safeSend(c,{type:"hello",token:s.token,name:s.name,version:PROTOCOL_VERSION,attempt});if(current()&&s.pendingId)safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}};s.helloTimer=setInterval(hello,1000);hello();}
       s.connectTimeout=setTimeout(()=>lost((s.compat?"Relay":"WebRTC")+" channel timed out. Retrying…"),CONNECT_TIMEOUT);
       c.on("open",opened);
       c.on("data",msg=>{
@@ -374,6 +385,7 @@ function boot(){
           if(!s.ready){s.receivedRevision=msg.revision;s.pendingId=registration.id;if(!registration.confirmed){$("connection-status").textContent="Player registered · confirming connection…";safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});return;}s.state=null;s.playerId=registration.id;s.ready=true;clearInterval(s.helloTimer);clearTimeout(s.connectTimeout);safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}
           if(!current()||!registration.confirmed)return;
           if(!acceptState(s.state,msg.state))return;
+          if(!s.name)s.name=msg.state.players.find(p=>p.id===s.playerId)?.name||"";
           s.receivedRevision=msg.revision;s.lastStateAt=now();if(s.awaitingFresh&&msg.sync===s.syncToken){s.awaitingFresh=false;s.syncToken=null;clearTimeout(s.resumeTimer);}if(s.connectedAt==null)s.connectedAt=now();
           if(now()-s.connectedAt>30000){s.attempt=0;s.totalFailures=0;}
           if(!s.offline&&!s.awaitingFresh&&$("connection-status").textContent!=="Connected to host")$("connection-status").textContent="Connected to host";
@@ -398,7 +410,7 @@ function boot(){
     });
   }
   $("settings").onsubmit=async event=>{
-    event.preventDefault();if(session)return;audioUnlock();const selected=mode,short=parseShortCode($("room-code").value);let room=parseInvite($("room-code").value);const name=$("nickname").value.trim().slice(0,24)||"Racer";
+    event.preventDefault();if(session)return;audioUnlock();const selected=mode,short=parseShortCode($("room-code").value);let room=parseInvite($("room-code").value);const name=$("nickname").value.trim().slice(0,24);
     if(selected!=="solo"&&navigator.onLine===false){status("Network offline. Connect to the internet and try again.");return;}
     if(selected==="join"&&!validRoom(room)&&!short){status("Enter the 8-digit room code or paste the invite link.");return;}
     const opts={target:Number($("target").value),seconds:Number($("duration").value)};
