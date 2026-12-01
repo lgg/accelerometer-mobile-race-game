@@ -277,7 +277,7 @@ function boot(){
     if(s.signalOnlineAt!=null&&now()-s.signalOnlineAt>30000)s.signalAttempts=0;
     s.signalOnlineAt=null;
     if((s.signalAttempts||0)>=6){if(s.mode==="join"&&!s.compat&&s.ready&&s.conn?.open){s.signalPaused=true;$("join-diagnostics").textContent="Signaling unavailable · existing WebRTC data channel remains active.";return;}if(s.mode==="host"&&!s.race){failSetup(s,"Network service unavailable after repeated attempts. Try again.");return;}s.exhausted=true;if(s.mode==="join"){finishJoin(s,"Network service unavailable. Retry the same room when connectivity returns.");}else $("network-status").textContent="Network service unavailable. Leave and create a fresh room.";return;}
-    const peer=s.peer;s.reconnectSignal=setTimeout(()=>{if(!active(s)||s.peer!==peer)return;s.reconnectSignal=null;if(!s.offline&&!s.rejected&&!s.exhausted&&peer.disconnected&&!peer.destroyed){s.signalAttempts=(s.signalAttempts||0)+1;try{s.peer.reconnect();}catch{}if(s.peer.disconnected&&!s.peer.connecting)retrySignal(s);}},Math.min(12000,2500+2000*(s.signalAttempts||0)));
+    const peer=s.peer;s.reconnectSignal=setTimeout(()=>{if(!active(s)||s.peer!==peer)return;s.reconnectSignal=null;if(!s.offline&&!s.rejected&&!s.exhausted&&peer.disconnected&&!peer.destroyed){s.signalAttempts=(s.signalAttempts||0)+1;try{peer.reconnect();}catch{}if(s.peer===peer&&peer.disconnected&&!peer.connecting)retrySignal(s);}},Math.min(12000,2500+2000*(s.signalAttempts||0)));
   }
   function failSetup(s,msg){
     if(!active(s))return;stopSession();show("setup");$("submit").disabled=false;status(msg);
