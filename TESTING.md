@@ -2,13 +2,13 @@
 
 - [ ] Pages root loads with no console errors and all relative assets resolve.
 - [ ] Default dark theme, light toggle, reload persistence, mobile layout and keyboard focus.
-- [ ] Solo: start/countdown, Space and Boost, bots, win/tie/timeout, rematch and leave. Block network after loading the app; solo still works.
+- [ ] Solo: start/countdown, mobile motion / desktop Space and Boost, bots, win/tie/timeout, rematch and leave. Block network after loading the app; solo still works.
 - [ ] Host on desktop: QR scans on Android/iOS; invite link opens Join with room prefilled; manual code and copy fallback work.
 - [ ] 1–4 controllers; fifth is rejected; late join rejected until next lobby; host can start with one player.
 - [ ] Each controller sees correct player score; malformed/stale messages and excessive pulses do not add arbitrary points.
 - [ ] Disconnect one controller and reconnect while another player remains; disconnect all during race; host leaves; retry failure is understandable.
 - [ ] Test same Wi-Fi and different networks; document NAT/TURN failures.
-- [ ] Android Chrome: grant motion, deny permission, unsupported sensor, gentle movement, stationary device, vibration, Wake Lock.
+- [ ] Android Chrome: grant motion, deny permission, unsupported sensor, continuous rhythmic movement, stationary device, vibration, Wake Lock.
 - [ ] iPhone Safari: motion permission from direct tap, sensor readings, native switches, audio after interaction, no claim of automatic vibration.
 - [ ] Background/foreground restores Wake Lock where supported; leaving releases it.
 - [ ] Reduced motion, narrow landscape, keyboard and screen-reader labels.

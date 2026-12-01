@@ -59,7 +59,7 @@ Room creation confirms only the signaling connection. The WebRTC channel is nego
 
 ### Experimental compatibility rooms
 
-When WebRTC is blocked, select **Compatibility room (experimental)** on the host setup screen and create a new room. Scan the new QR code; the `mr-r-` invitation automatically selects the alternative transport. This is for testing the demo with a public EMQX MQTT test broker over secure WebSockets (port 8084), not production use. MQTT.js is loaded on demand, pinned to 5.15.1. All game payloads are AES-GCM encrypted with a key derived from the high-entropy invitation; the room topic uses a separate hash. The broker still sees metadata and can interrupt or replay traffic; invited participants share the room secret and are trusted for casual play. Never share sensitive information. Availability, latency and network access are not guaranteed. Normal WebRTC and solo modes remain available without this service.
+When WebRTC is blocked, select **Compatibility room (recommended for demo)** on the host setup screen and create a new room. Scan the new QR code; the `mr-r-` invitation automatically selects the alternative transport. This is for testing the demo with a public EMQX MQTT test broker over secure WebSockets (port 8084), not production use. MQTT.js is loaded on demand, pinned to 5.15.1. All game payloads are AES-GCM encrypted with a key derived from the high-entropy invitation; the room topic uses a separate hash. The broker still sees metadata and can interrupt or replay traffic; invited participants share the room secret and are trusted for casual play. Never share sensitive information. Availability, latency and network access are not guaranteed. Normal WebRTC and solo modes remain available without this service.
 
 ## v1.0.4
 

@@ -28,7 +28,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   const peer=new Emitter();peer.destroyed=false;peer.disconnected=true;peer.transport="relay";
   const random=()=>hex(webcrypto.getRandomValues(new Uint8Array(16)));
   const endpoint=host?"host":random();peer.id=host?room:endpoint;
-  const connections=new Map();let client,cipher,subscribed=false,rx=Promise.resolve(),tx=Promise.resolve(),incoming=0,queued=0;
+  const connections=new Map(),retired=new Set();let client,cipher,subscribed=false,rx=Promise.resolve(),tx=Promise.resolve(),incoming=0,queued=0;
   const destination=id=>cipher.topic+"/"+id;
   function notifyError(type){if(!peer.destroyed)peer.emit("error",{type});}
   function send(to,packet){
@@ -42,7 +42,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
     const c=new Emitter();c.peer=remote;c.transport="relay";c.open=false;c.channel=channel;c.tx=0;c.rx=0;c.closed=false;c.stage="created";c.openAttempts=0;c.lastReceived="none";
     const key=remote+":"+channel;connections.set(key,c);
     c.send=data=>{if(c.open&&!c.closed)send(remote,{kind:"data",from:endpoint,channel,seq:++c.tx,data});};
-    c.close=(remoteClose=false)=>{if(c.closed)return;c.closed=true;c.open=false;c.stage=remoteClose?"remote closed":"closed";if(c.openTimer)clearInterval(c.openTimer);connections.delete(key);
+    c.close=(remoteClose=false)=>{if(c.closed)return;c.closed=true;c.open=false;c.stage=remoteClose?"remote closed":"closed";if(c.openTimer)clearInterval(c.openTimer);connections.delete(key);retired.add(key);if(retired.size>256)retired.delete(retired.values().next().value);
       if(!remoteClose)send(remote,{kind:"close",from:endpoint,channel,seq:++c.tx});c.emit("close");};
     c.activate=()=>{if(!c.closed&&!c.open){c.open=true;c.stage="channel open";if(c.openTimer)clearInterval(c.openTimer);c.emit("open");}};
     return c;
@@ -53,6 +53,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
     if(peer.destroyed||!subscribed||!msg||typeof msg.channel!=="string"||!idPattern.test(msg.channel)||typeof msg.from!=="string"||!(host?idPattern.test(msg.from):msg.from==="host")||!Number.isSafeInteger(msg.seq)||msg.seq<0)return;
     const key=msg.from+":"+msg.channel;let c=connections.get(key);
     if(host&&msg.kind==="open"&&msg.seq===0){
+      if(retired.has(key))return;
       if(!c){if(connections.size>=12)return;c=newConnection(msg.from,msg.channel);peer.emit("connection",c);if(c.closed)return;c.activate();}
       send(msg.from,{kind:"accept",from:endpoint,channel:msg.channel,seq:0});return;
     }
