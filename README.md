@@ -58,7 +58,7 @@ The host is a separate spectator screen, not an additional racer. A multiplayer 
 | **Easy invitations** | QR codes, shareable URLs and eight-digit room codes such as `5824 1937`. Separators are optional. |
 | **Flexible rounds** | Choose room capacity (4, 8, 12 or 16). Finish targets of 60, 100 or 150 points; time limits of 30, 45 or 60 seconds. |
 | **Racing legends** | Leave your nickname blank to receive a racing character or driver name, with automatic names kept distinct within a room. |
-| **Reconnect & resume** | Automatic retries, manual recovery, and a 60-second identity reservation for disconnected players. |
+| **Reconnect & resume** | Automatic retries, manual recovery, and a 60-second identity reservation for previously confirmed players; unconfirmed abandoned joins release their lobby slot. |
 | **Responsive interface** | Live Race above the controller on narrow screens, centered result banners, dark and light themes, accessible expandable diagnostics. |
 | **Feedback** | Sound, visual start/finish cues, vibration where the browser supports it, and best-effort screen wake lock. |
 | **Solo mode** | Race against bots without connecting to a multiplayer service. |
@@ -98,7 +98,7 @@ The eight-digit code is resolved through a live MQTT request/reply lookup, even 
 - Try a fresh Compatibility room. If the short code is unavailable, use the invitation link or QR code instead.
 - In WebRTC mode, try **Automatic** or **Direct** on both devices, or configure a working custom TURN server. Relay-only mode requires custom TURN credentials.
 - Expand **Connection diagnostics** on the host and controller to inspect signaling, ICE, candidate types, channel status or relay registration.
-- If automatic attempts are exhausted, use **Retry connection** on the controller or **Restore room connection** on the host. A valid reservation preserves the player's identity and existing score; the race clock continues during interruptions.
+- If automatic attempts are exhausted, use **Retry connection** on the controller or **Restore room connection** on the host. A valid reservation preserves the player's identity and existing score, including across a rematch while reconnection is pending (scores reset for a new round); the race clock continues during interruptions.
 
 Public signaling, TURN, CDN and MQTT services have no availability guarantee. Network filters, browser suspension or a closed host tab may prevent recovery. Host migration is not supported.
 

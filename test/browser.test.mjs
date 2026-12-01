@@ -300,3 +300,32 @@ test('sixteen simultaneous joins and host outage restore full roster and scores'
   s.host.go('home');s.clock.advance(100);assert(phones.every(p=>p.get('connection-status').textContent.includes('Host closed the room')));
   phones.forEach(p=>p.go('home'));s.clock.advance(20);assert.equal(s.clock.count,0);
 });
+
+test('replacement of an unconfirmed registration does not reserve a ghost lobby slot',async()=>{
+  const s=await setup(4),phones=[];for(let i=0;i<3;i++)phones.push(await join(s,false));
+  const peer=s.transport.relay({room:s.room,host:false});s.clock.advance(10);const token='a'.repeat(32);
+  function open(attempt){const c=peer.connect(s.room);c.on('open',()=>c.send({type:'hello',token,name:'Pending',version:modules.PROTOCOL_VERSION,attempt}));s.clock.advance(50);return c;}
+  const first=open(1),second=open(2);assert(!first.open);assert(second.open);assert.equal(s.host.get('lanes').children.length,4);
+  second.close();s.clock.advance(100);assert.equal(s.host.get('lanes').children.length,3);
+  const replacement=await join(s,false);assert.equal(replacement.get('connection-status').textContent,'Connected to host');assert.equal(s.host.get('lanes').children.length,4);
+  peer.destroy();phones.forEach(p=>p.go('home'));replacement.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
+test('confirmed player pending reconnection is preserved across rematch',async()=>{
+  const s=await setup(4),first=await join(s,false),second=await join(s,false);
+  const names=()=>s.host.get('lanes').children.map(l=>l.children[0].children[0].textContent.replace(' · offline','')).join('|');
+  const original=names();s.host.get('start').onclick();s.clock.advance(3500);
+  for(let i=0;i<50;i++){first.get('boost').onclick();s.clock.advance(160);}
+  assert(!s.host.get('again').hidden);
+  s.transport.rules.drop=(side,m)=>side==='phone'&&m.type==='heartbeat';
+  s.transport.peers[1].outage();s.clock.advance(2000);assert(first.get('connection-status').textContent.includes('confirming'));
+  s.host.get('again').onclick();s.clock.advance(500);assert.equal(names(),original);assert.equal(s.host.get('lanes').children.length,2);
+  s.transport.rules.drop=()=>false;s.clock.advance(2500);assert.equal(first.get('connection-status').textContent,'Connected to host');assert.equal(names(),original);
+  first.go('home');second.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
+test('unconfirmed reconnect attempts cannot extend the original reservation indefinitely',async()=>{
+  const s=await setup(4),peer=s.transport.relay({room:s.room,host:false});s.clock.advance(10);const token='b'.repeat(32);let id;
+  function open(attempt,confirm){const c=peer.connect(s.room);c.on('open',()=>c.send({type:'hello',token,name:'Reserved',version:modules.PROTOCOL_VERSION,attempt}));c.on('data',m=>{if(m.type==='welcome'){id=m.id;if(confirm)c.send({type:'heartbeat',id});}});s.clock.advance(50);return c;}
+  const first=open(1,true);assert(id);first.close();s.clock.advance(50000);const pending=open(2,false);assert(pending.open);s.clock.advance(5000);pending.close();const last=open(3,false);assert(last.open);
+  s.clock.advance(6000);assert(!last.open);assert.equal(s.host.get('lanes').children.length,0);
+  peer.destroy();s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});

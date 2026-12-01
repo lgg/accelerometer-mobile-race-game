@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.1.1';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.1';
-import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.1';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.1';
-import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.1';
+import {createRace} from './engine.mjs?v=1.1.2';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.2';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.2';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.2';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.2';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -175,8 +175,9 @@ function boot(){
     if(!s.conn){s.reconnectNow?.();return;}
     if(!s.ready)return;
     s.awaitingFresh=true;s.syncToken=randomId();s.canMove=false;$("boost").disabled=true;$("connection-status").textContent="Checking connection…";
-    safeSend(s.conn,{type:"heartbeat",id:s.playerId,sync:s.syncToken});clearTimeout(s.resumeTimer);
-    s.resumeTimer=setTimeout(()=>{if(active(s)&&s.awaitingFresh)s.loseConnection?.("No fresh state after resume. Reconnecting…");},RESUME_TIMEOUT);
+    const conn=s.conn,challenge=s.syncToken;clearTimeout(s.resumeTimer);
+    s.resumeTimer=setTimeout(()=>{if(active(s)&&s.conn===conn&&s.awaitingFresh&&s.syncToken===challenge)s.loseConnection?.("No fresh state after resume. Reconnecting…");},RESUME_TIMEOUT);
+    safeSend(conn,{type:"heartbeat",id:s.playerId,sync:challenge});
   }
   document.addEventListener("visibilitychange",()=>{const s=session;if(!s)return;s.wakeRetryAt=0;s.filter.reset();if(document.visibilityState==="visible"){if(s.motionHandler){s.lastSensor=null;probeMotion(s);}if(s.mode==="solo"&&s.state)render(s,s.state);else revalidate(s);}else{clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;}syncWake(s);});
   window.addEventListener("offline",()=>{const s=session;if(!active(s)||s.mode==="solo"||s.rejected)return;s.offline=true;if(s.exhausted)return;clearTimeout(s.retry);s.retry=null;clearTimeout(s.reconnectSignal);s.reconnectSignal=null;clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;if(s.mode==="join"){if(s.conn)s.loseConnection?.("Network offline · waiting for connection…");}else {$("start").disabled=true;renderCodeStatus(s);}$(s.mode==="host"?"network-status":"connection-status").textContent="Network offline · waiting for connection…";});
@@ -219,8 +220,8 @@ function boot(){
     finally{if(active(s)){$("motion").disabled=false;s.motionPending=false;}}
   };
   $("start").onclick=()=>{const s=session;if(!s?.race||s.mode==="host"&&s.offline)return;audioUnlock();s.race.start(now());publish(s);};
-  $("again").onclick=()=>{const s=session;if(!s?.race)return;if(s.mode==="host")expireReservations(s,now());s.race.reset({preserveOffline:s.mode==="host"?new Set(s.reservations.keys()):undefined});if(s.mode==="host"){const ids=new Set(s.race.snapshot(now()).players.map(p=>p.id));for(const [token,id] of s.tokens)if(!ids.has(id)){s.tokens.delete(token);s.tokenAttempts.delete(token);}for(const id of s.reservations.keys())if(!ids.has(id))s.reservations.delete(id);for(const rec of [...s.members.values()])if(!ids.has(rec.id))rec.terminate();}publish(s);};
-  function makeSession(mode){return {mode,closed:false,lastPulse:-Infinity,filter:motionFilter(),connections:new Set(),diagnostics:new Map(),members:new Map(),tokens:new Map(),tokenAttempts:new Map(),reservations:new Map(),handshakes:new Map(),lanes:new Map(),ready:false,canMove:false,revision:0,receivedRevision:0,offline:false};}
+  $("again").onclick=()=>{const s=session;if(!s?.race)return;if(s.mode==="host")expireReservations(s,now());s.race.reset({preserveOffline:s.mode==="host"?new Set([...s.reservations.keys(),...[...s.members.values()].filter(rec=>s.confirmedIds.has(rec.id)).map(rec=>rec.id)]):undefined});if(s.mode==="host"){const ids=new Set(s.race.snapshot(now()).players.map(p=>p.id));for(const [token,id] of s.tokens)if(!ids.has(id)){s.tokens.delete(token);s.tokenAttempts.delete(token);}for(const id of s.reservations.keys())if(!ids.has(id))s.reservations.delete(id);for(const id of s.confirmedIds)if(!ids.has(id))s.confirmedIds.delete(id);for(const rec of [...s.members.values()])if(!ids.has(rec.id))rec.terminate();}publish(s);};
+  function makeSession(mode){return {mode,closed:false,lastPulse:-Infinity,filter:motionFilter(),connections:new Set(),diagnostics:new Map(),members:new Map(),tokens:new Map(),tokenAttempts:new Map(),confirmedIds:new Set(),reservations:new Map(),handshakes:new Map(),lanes:new Map(),ready:false,canMove:false,revision:0,receivedRevision:0,offline:false};}
   function initLocal(s,race){s.race=race;openGame(s);publish(s);s.loop=setInterval(()=>{if(active(s)){s.race.tick(now());publish(s);}},100);}
   function solo(s,opts){
     s.playerId="solo";const race=createRace(opts);race.add(s.playerId,"You");
@@ -228,7 +229,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.1");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.2");
     $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
@@ -246,7 +247,7 @@ function boot(){
   $("copy").onclick=()=>copyField("invite-link");$("copy-code").onclick=()=>copyField("short-code");
   function expireReservations(s,t){
     let changed=false;
-    for(const [id,expiry] of s.reservations){if(t<expiry)continue;s.reservations.delete(id);for(const [token,value] of s.tokens)if(value===id){s.tokens.delete(token);s.tokenAttempts.delete(token);}s.race.removeOffline(id);changed=true;}
+    for(const [id,expiry] of s.reservations){if(t<expiry)continue;s.reservations.delete(id);s.confirmedIds.delete(id);for(const [token,value] of s.tokens)if(value===id){s.tokens.delete(token);s.tokenAttempts.delete(token);}s.race.removeOffline(id);changed=true;}
     if(changed)publish(s);
   }
   function hostConnection(s,c){
@@ -263,8 +264,9 @@ function boot(){
       if(closedFlag)return;closedFlag=true;diagnostic.dispose?.();s.diagnostics.delete(c);clearHandshake();s.connections.delete(c);
       if(!active(s)||!rec||s.members.get(c)!==rec)return;
       s.members.delete(c);s.race.connection(rec.id,false,{preserve:true});
-      if(!rec.confirmed&&!rec.returning)s.race.removeOffline(rec.id);
-      if(s.race.snapshot(now()).players.some(p=>p.id===rec.id))s.reservations.set(rec.id,now()+RECONNECT_GRACE);else {s.tokens.delete(rec.token);s.tokenAttempts.delete(rec.token);}
+      const expiry=rec.confirmed?now()+RECONNECT_GRACE:rec.reservationUntil;
+      if(s.confirmedIds.has(rec.id)&&expiry>now()&&s.race.snapshot(now()).players.some(p=>p.id===rec.id))s.reservations.set(rec.id,expiry);
+      else {s.reservations.delete(rec.id);s.confirmedIds.delete(rec.id);s.race.removeOffline(rec.id);s.tokens.delete(rec.token);s.tokenAttempts.delete(rec.token);}
       publish(s);
     }
     function terminate(){closed();try{c.close();}catch{}}
@@ -274,23 +276,34 @@ function boot(){
       if(!rec){
         if(msg.type==="hello"&&msg.version!==PROTOCOL_VERSION){reject("Incompatible game version. Refresh the game on all devices.");return;}
         if(msg.type!=="hello"||!validToken(msg.token)||typeof msg.name!=="string"||msg.name.length>24||!Number.isSafeInteger(msg.attempt)||msg.attempt<1){reject("Invalid player request.");return;}
-        expireReservations(s,now());let id=s.tokens.get(msg.token);if(id&&msg.attempt<=(s.tokenAttempts.get(msg.token)||0)){reject("Outdated connection attempt.");return;}
-        const returning=Boolean(id&&s.race.snapshot(now()).players.some(p=>p.id===id));
-        if(returning){
-          for(const [other,old] of s.members)if(old.id===id&&other!==c){s.members.delete(other);old.terminate();}
+        expireReservations(s,now());if(closedFlag||!active(s))return;let id=s.tokens.get(msg.token);if(id&&msg.attempt<=(s.tokenAttempts.get(msg.token)||0)){reject("Outdated connection attempt.");return;}
+        const existing=Boolean(id&&s.race.snapshot(now()).players.some(p=>p.id===id));
+        const replaced=[];let reservationUntil=0;
+        if(existing){
+          reservationUntil=s.reservations.get(id)||0;
+          for(const [other,old] of s.members)if(old.id===id&&other!==c){
+            reservationUntil=old.confirmed?now()+RECONNECT_GRACE:old.reservationUntil;
+            s.members.delete(other);replaced.push(old);
+          }
           s.race.connection(id,false,{preserve:true});
         }else{
-          if(id)s.tokens.delete(msg.token);id=randomId();
+          if(id){s.tokens.delete(msg.token);s.tokenAttempts.delete(msg.token);s.confirmedIds.delete(id);}id=randomId();
           if(!s.race.add(id,msg.name,{connected:false})){reject("Room is full or a race has started. Try again in the lobby.");return;}
           s.tokens.set(msg.token,id);
         }
-        s.reservations.delete(id);s.tokenAttempts.set(msg.token,msg.attempt);rec={id,token:msg.token,lastSeen:now(),confirmed:false,returning,terminate};s.members.set(c,rec);armHandshake(REGISTER_TIMEOUT+5000);
+        s.reservations.delete(id);s.tokenAttempts.set(msg.token,msg.attempt);
+        rec={id,token:msg.token,lastSeen:now(),confirmed:false,reservationUntil,terminate};s.members.set(c,rec);
+        // Install the replacement before closing an old channel, whose close can synchronously tear down the transport.
+        for(const old of replaced)old.terminate();
+        if(closedFlag||!active(s)||s.members.get(c)!==rec)return;
+        if(s.confirmedIds.has(id)&&reservationUntil<=now()){terminate();return;}
+        armHandshake(s.confirmedIds.has(id)?Math.min(REGISTER_TIMEOUT+5000,reservationUntil-now()):REGISTER_TIMEOUT+5000);
         sendState(s,c,id,"welcome");if(closedFlag)return;report("Player awaiting confirmation · "+diagnostic());publish(s);return;
       }
       if(s.members.get(c)!==rec)return;
-      if(msg.type==="leave"){s.members.delete(c);s.reservations.delete(rec.id);s.tokens.delete(rec.token);s.tokenAttempts.delete(rec.token);s.race.connection(rec.id,false,{preserve:true});s.race.removeOffline(rec.id);terminate();publish(s);return;}
+      if(msg.type==="leave"){s.members.delete(c);s.reservations.delete(rec.id);s.confirmedIds.delete(rec.id);s.tokens.delete(rec.token);s.tokenAttempts.delete(rec.token);s.race.connection(rec.id,false,{preserve:true});s.race.removeOffline(rec.id);terminate();publish(s);return;}
       if(msg.type==="hello"&&msg.token===rec.token&&msg.version===PROTOCOL_VERSION&&msg.attempt===s.tokenAttempts.get(rec.token)){rec.lastSeen=now();sendState(s,c,rec.id,"welcome");return;}
-      if(msg.type==="heartbeat"){if(msg.id!==rec.id)return;rec.lastSeen=now();if(!rec.confirmed){if(!s.race.connection(rec.id,true)){terminate();return;}rec.confirmed=true;clearHandshake();report("Player confirmed · "+diagnostic());sendState(s,c,rec.id,"welcome");if(closedFlag)return;publish(s);}if(!closedFlag&&validToken(msg.sync))sendState(s,c,rec.id,"state",s.race.snapshot(now()),msg.sync);return;}
+      if(msg.type==="heartbeat"){if(msg.id!==rec.id)return;rec.lastSeen=now();if(!rec.confirmed){if(s.confirmedIds.has(rec.id)&&rec.reservationUntil<=now()){terminate();return;}if(!s.race.connection(rec.id,true)){terminate();return;}rec.confirmed=true;rec.reservationUntil=0;s.confirmedIds.add(rec.id);clearHandshake();report("Player confirmed · "+diagnostic());sendState(s,c,rec.id,"welcome");if(closedFlag)return;publish(s);}if(!closedFlag&&validToken(msg.sync))sendState(s,c,rec.id,"state",s.race.snapshot(now()),msg.sync);return;}
       if(rec.confirmed&&msg.type==="move"&&Number.isSafeInteger(msg.round)&&Number.isInteger(msg.points)&&msg.points>=1&&msg.points<=4){rec.lastSeen=now();s.race.move(rec.id,msg.round,now(),msg.points);}
     });
     c.on("close",closed);c.on("error",terminate);
@@ -385,7 +398,7 @@ function boot(){
         if(registration&&validateState(msg.state)&&ROOM_SIZES.includes(msg.state.maxPlayers)&&Number.isSafeInteger(msg.revision)&&msg.revision>0){
           if(s.ready&&registration.confirmed&&s.awaitingFresh&&msg.sync===s.syncToken&&msg.revision<=s.receivedRevision){s.awaitingFresh=false;s.syncToken=null;clearTimeout(s.resumeTimer);s.lastStateAt=now();if(!s.offline)$("connection-status").textContent="Connected to host";if(s.state)render(s,s.state);return;}
           if(msg.revision<=s.receivedRevision)return;
-          if(!s.ready){s.receivedRevision=msg.revision;s.pendingId=registration.id;if(!registration.confirmed){$("connection-status").textContent="Player registered · confirming connection…";safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});return;}s.state=null;s.playerId=registration.id;s.ready=true;clearInterval(s.helloTimer);clearTimeout(s.connectTimeout);safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}
+          if(!s.ready){if(s.state&&(msg.state.maxPlayers!==s.state.maxPlayers||msg.state.target!==s.state.target||msg.state.seconds!==s.state.seconds)){s.rejected=true;lost("Room settings changed. Join a new room.");return;}s.receivedRevision=msg.revision;s.pendingId=registration.id;if(!registration.confirmed){$("connection-status").textContent="Player registered · confirming connection…";safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});return;}s.state=null;s.playerId=registration.id;s.ready=true;clearInterval(s.helloTimer);clearTimeout(s.connectTimeout);safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}
           if(!current()||!registration.confirmed)return;
           if(!acceptState(s.state,msg.state))return;
           if(!s.name)s.name=msg.state.players.find(p=>p.id===s.playerId)?.name||"";

@@ -1,4 +1,4 @@
-import {MAX_ROOM_CHANNELS} from './protocol.mjs?v=1.1.1';
+import {MAX_ROOM_CHANNELS} from './protocol.mjs?v=1.1.2';
 export const RELAY_URL="wss://broker.emqx.io:8084/mqtt";
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
 const unhex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
