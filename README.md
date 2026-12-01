@@ -58,7 +58,7 @@ The host is a separate spectator screen, not an additional racer. A multiplayer 
 | **Easy invitations** | QR codes, shareable URLs and eight-digit room codes such as `5824 1937`. Separators are optional. |
 | **Flexible rounds** | Choose room capacity (4, 8, 12 or 16). Finish targets of 60, 100 or 150 points; time limits of 30, 45 or 60 seconds. |
 | **Racing legends** | Leave your nickname blank to receive a racing character or driver name, with automatic names kept distinct within a room. |
-| **Reconnect & resume** | Automatic retries, manual recovery, and a 60-second identity reservation for previously confirmed players; unconfirmed abandoned joins release their lobby slot. |
+| **Reconnect & resume** | Automatic retries, manual recovery, and a 60-second identity reservation for previously confirmed players; unconfirmed abandoned joins release their lobby slot and replacing an unfinished handshake cannot extend its deadline. |
 | **Responsive interface** | Live Race above the controller on narrow screens, centered result banners, dark and light themes, accessible expandable diagnostics. |
 | **Feedback** | Sound, visual start/finish cues, vibration where the browser supports it, and best-effort screen wake lock. |
 | **Solo mode** | Race against bots without connecting to a multiplayer service. |
@@ -109,7 +109,7 @@ Public signaling, TURN, CDN and MQTT services have no availability guarantee. Ne
 
 Motion data is processed locally. The game sends bounded score events rather than raw accelerometer readings. There are no accounts or application analytics.
 
-The host is authoritative for scores, rounds and player registration. Compatibility room game payloads use AES-GCM with a key derived from the full invitation ID; the MQTT topic is derived separately. The broker still sees connection metadata and may disrupt delivery. Short codes have 100 million possibilities and are not private credentials; anyone who obtains a valid invitation may join an open lobby. Observed code collisions require a link or QR instead.
+The host is authoritative for scores, rounds and player registration. Clients reject malformed snapshots and score or roster rollback within a round. Compatibility room game payloads use AES-GCM with a key derived from the full invitation ID; the MQTT topic is derived separately. The broker still sees connection metadata and may disrupt delivery. Short codes have 100 million possibilities and are not private credentials; anyone who obtains a valid invitation may join an open lobby. Observed code collisions require a link or QR instead.
 
 This is a casual demo, not a production matchmaking service or a cheat-proof competition. Do not share sensitive information through it.
 

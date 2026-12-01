@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.1.2';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.2';
-import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.2';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.2';
-import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.2';
+import {createRace} from './engine.mjs?v=1.1.3';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.3';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.3';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.3';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.3';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -151,7 +151,7 @@ function boot(){
     if(!active(s)||!s.race)return;
     const publication=s.publication=(s.publication||0)+1;const t=now(),snapshot=s.race.snapshot(t);render(s,snapshot);
     const key=snapshot.round+":"+snapshot.phase+":"+snapshot.players.map(p=>p.id+":"+p.connected+":"+p.score).join(",");const large=snapshot.players.length>8,interval=snapshot.phase==="running"||snapshot.phase==="countdown"?(large?400:250):1200;
-    for(const [conn,record] of s.members||[])if(record){if(s.publication!==publication)return;if(record.lastKey!==key||t-(record.lastSent??-Infinity)>=interval){if(t-(record.lastSent??-Infinity)<(large?400:180)&&record.lastPhase===snapshot.phase&&record.lastRound===snapshot.round)continue;if(!sendState(s,conn,record.id,"state",snapshot))continue;if(s.publication!==publication)return;record.lastKey=key;record.lastSent=t;record.lastPhase=snapshot.phase;record.lastRound=snapshot.round;}}
+    for(const [conn,record] of s.members||[])if(record?.confirmed){if(s.publication!==publication)return;if(record.lastKey!==key||t-(record.lastSent??-Infinity)>=interval){if(t-(record.lastSent??-Infinity)<(large?400:180)&&record.lastPhase===snapshot.phase&&record.lastRound===snapshot.round)continue;if(!sendState(s,conn,record.id,"state",snapshot))continue;if(s.publication!==publication)return;record.lastKey=key;record.lastSent=t;record.lastPhase=snapshot.phase;record.lastRound=snapshot.round;}}
   }
   function pulse(s,points=2){
     if(!active(s)||!s.canMove||s.state?.phase!=="running"||document.visibilityState!=="visible"||now()-s.lastPulse<120)return;
@@ -226,7 +226,7 @@ function boot(){
     }catch(error){if(active(s))motionNotice(s,(error?.message||"Motion unavailable")+". Check browser permissions and retry.",true,"Enable motion");}
     finally{if(active(s)){$("motion").disabled=false;s.motionPending=false;}}
   };
-  $("start").onclick=()=>{const s=session;if(!s?.race||s.mode==="host"&&s.offline)return;audioUnlock();s.race.start(now());publish(s);};
+  $("start").onclick=()=>{const s=session;if(!s?.race||s.mode==="host"&&s.offline)return;audioUnlock();if(s.mode==="host")expireReservations(s,now());s.race.start(now());publish(s);};
   $("again").onclick=()=>{const s=session;if(!s?.race)return;if(s.mode==="host")expireReservations(s,now());s.race.reset({preserveOffline:s.mode==="host"?new Set([...s.reservations.keys(),...[...s.members.values()].filter(rec=>s.confirmedIds.has(rec.id)).map(rec=>rec.id)]):undefined});if(s.mode==="host"){const ids=new Set(s.race.snapshot(now()).players.map(p=>p.id));for(const [token,id] of s.tokens)if(!ids.has(id)){s.tokens.delete(token);s.tokenAttempts.delete(token);}for(const id of s.reservations.keys())if(!ids.has(id))s.reservations.delete(id);for(const id of s.confirmedIds)if(!ids.has(id))s.confirmedIds.delete(id);for(const rec of [...s.members.values()])if(!ids.has(rec.id))rec.terminate();}publish(s);};
   function makeSession(mode){return {mode,closed:false,lastPulse:-Infinity,filter:motionFilter(),connections:new Set(),diagnostics:new Map(),members:new Map(),tokens:new Map(),tokenAttempts:new Map(),confirmedIds:new Set(),reservations:new Map(),handshakes:new Map(),lanes:new Map(),ready:false,canMove:false,revision:0,receivedRevision:0,offline:false};}
   function initLocal(s,race){s.race=race;openGame(s);publish(s);s.loop=setInterval(()=>{if(active(s)){s.race.tick(now());publish(s);}},100);}
@@ -236,7 +236,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.2");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.3");
     $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
@@ -254,6 +254,7 @@ function boot(){
   $("copy").onclick=()=>copyField("invite-link");$("copy-code").onclick=()=>copyField("short-code");
   function expireReservations(s,t){
     let changed=false;
+    for(const rec of [...s.members.values()])if(!rec.confirmed&&(rec.registrationUntil<=t||s.confirmedIds.has(rec.id)&&rec.reservationUntil<=t))rec.terminate();
     for(const [id,expiry] of s.reservations){if(t<expiry)continue;s.reservations.delete(id);s.confirmedIds.delete(id);for(const [token,value] of s.tokens)if(value===id){s.tokens.delete(token);s.tokenAttempts.delete(token);}s.race.removeOffline(id);changed=true;}
     if(changed)publish(s);
   }
@@ -285,11 +286,12 @@ function boot(){
         if(msg.type!=="hello"||!validToken(msg.token)||typeof msg.name!=="string"||msg.name.length>24||!Number.isSafeInteger(msg.attempt)||msg.attempt<1){reject("Invalid player request.");return;}
         expireReservations(s,now());if(closedFlag||!active(s))return;let id=s.tokens.get(msg.token);if(id&&msg.attempt<=(s.tokenAttempts.get(msg.token)||0)){reject("Outdated connection attempt.");return;}
         const existing=Boolean(id&&s.race.snapshot(now()).players.some(p=>p.id===id));
-        const replaced=[];let reservationUntil=0;
+        const replaced=[];let reservationUntil=0,registrationUntil=now()+REGISTER_TIMEOUT+5000;
         if(existing){
           reservationUntil=s.reservations.get(id)||0;
           for(const [other,old] of s.members)if(old.id===id&&other!==c){
             reservationUntil=old.confirmed?now()+RECONNECT_GRACE:old.reservationUntil;
+            if(!old.confirmed)registrationUntil=old.registrationUntil;
             s.members.delete(other);replaced.push(old);
           }
           s.race.connection(id,false,{preserve:true});
@@ -299,18 +301,19 @@ function boot(){
           s.tokens.set(msg.token,id);
         }
         s.reservations.delete(id);s.tokenAttempts.set(msg.token,msg.attempt);
-        rec={id,token:msg.token,lastSeen:now(),confirmed:false,reservationUntil,terminate};s.members.set(c,rec);
+        rec={id,token:msg.token,lastSeen:now(),confirmed:false,reservationUntil,registrationUntil,terminate};s.members.set(c,rec);
         // Install the replacement before closing an old channel, whose close can synchronously tear down the transport.
         for(const old of replaced)old.terminate();
         if(closedFlag||!active(s)||s.members.get(c)!==rec)return;
-        if(s.confirmedIds.has(id)&&reservationUntil<=now()){terminate();return;}
-        armHandshake(s.confirmedIds.has(id)?Math.min(REGISTER_TIMEOUT+5000,reservationUntil-now()):REGISTER_TIMEOUT+5000);
+        const deadline=s.confirmedIds.has(id)?Math.min(registrationUntil,reservationUntil):registrationUntil;
+        if(deadline<=now()){terminate();return;}
+        armHandshake(deadline-now());
         sendState(s,c,id,"welcome");if(closedFlag)return;report("Player awaiting confirmation · "+diagnostic());publish(s);return;
       }
       if(s.members.get(c)!==rec)return;
       if(msg.type==="leave"){s.members.delete(c);s.reservations.delete(rec.id);s.confirmedIds.delete(rec.id);s.tokens.delete(rec.token);s.tokenAttempts.delete(rec.token);s.race.connection(rec.id,false,{preserve:true});s.race.removeOffline(rec.id);terminate();publish(s);return;}
       if(msg.type==="hello"&&msg.token===rec.token&&msg.version===PROTOCOL_VERSION&&msg.attempt===s.tokenAttempts.get(rec.token)){rec.lastSeen=now();sendState(s,c,rec.id,"welcome");return;}
-      if(msg.type==="heartbeat"){if(msg.id!==rec.id)return;rec.lastSeen=now();if(!rec.confirmed){if(s.confirmedIds.has(rec.id)&&rec.reservationUntil<=now()){terminate();return;}if(!s.race.connection(rec.id,true)){terminate();return;}rec.confirmed=true;rec.reservationUntil=0;s.confirmedIds.add(rec.id);clearHandshake();report("Player confirmed · "+diagnostic());sendState(s,c,rec.id,"welcome");if(closedFlag)return;publish(s);}if(!closedFlag&&validToken(msg.sync))sendState(s,c,rec.id,"state",s.race.snapshot(now()),msg.sync);return;}
+      if(msg.type==="heartbeat"){if(msg.id!==rec.id)return;rec.lastSeen=now();if(!rec.confirmed){if(rec.registrationUntil<=now()||s.confirmedIds.has(rec.id)&&rec.reservationUntil<=now()){terminate();return;}if(!s.race.connection(rec.id,true)){terminate();return;}rec.confirmed=true;rec.reservationUntil=0;rec.registrationUntil=0;s.confirmedIds.add(rec.id);clearHandshake();report("Player confirmed · "+diagnostic());sendState(s,c,rec.id,"welcome");if(closedFlag)return;publish(s);}if(!closedFlag&&validToken(msg.sync))sendState(s,c,rec.id,"state",s.race.snapshot(now()),msg.sync);return;}
       if(rec.confirmed&&msg.type==="move"&&Number.isSafeInteger(msg.round)&&Number.isInteger(msg.points)&&msg.points>=1&&msg.points<=4){rec.lastSeen=now();s.race.move(rec.id,msg.round,now(),msg.points);}
     });
     c.on("close",closed);c.on("error",terminate);

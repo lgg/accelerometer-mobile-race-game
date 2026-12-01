@@ -53,7 +53,7 @@ export function createWebRtcPeer(Peer,id,options,{setTimer=(fn,ms)=>setTimeout(f
     const previous=inner;inner=null;innerEverOpened=false;try{previous?.destroy();}catch{}
     let candidate;try{candidate=new Peer(id,options);}catch{fail("signaling-create");return;}inner=candidate;
     const valid=()=>!destroyed&&inner===candidate;
-    candidate.on("open",value=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=false;opened=true;innerEverOpened=true;emit("open",value);});
+    candidate.on("open",value=>{if(!valid()||!connecting)return;clearTimer(timer);timer=null;connecting=false;disconnected=false;opened=true;innerEverOpened=true;emit("open",value);});
     candidate.on("connection",c=>{if(valid()&&opened&&!disconnected)emit("connection",c);else try{c.close();}catch{}});
     candidate.on("disconnected",()=>{if(!valid()||disconnected&&!connecting)return;clearTimer(timer);timer=null;connecting=false;disconnected=true;opened=false;emit("disconnected");});
     candidate.on("close",()=>{if(!valid())return;inner=null;clearTimer(timer);timer=null;const notify=!disconnected||connecting;connecting=false;disconnected=true;opened=false;if(notify)emit("disconnected");});

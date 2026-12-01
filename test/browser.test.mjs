@@ -347,3 +347,19 @@ test('synchronous channel close during foreground challenge cannot leave an obso
   s.clock.advance(8000);assert(!once);assert.equal(phone.get('connection-status').textContent,'Connected to host');
   const attempts=s.transport.pairs.length;s.clock.advance(10000);assert.equal(s.transport.pairs.length,attempts);phone.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
 });
+
+test('unconfirmed initial handshake cannot extend its deadline by replacing the channel',async()=>{
+  const s=await setup(4),phones=[];for(let i=0;i<3;i++)phones.push(await join(s,false));
+  const peer=s.transport.relay({room:s.room,host:false});s.clock.advance(10);const token='9'.repeat(32);
+  function open(attempt){const c=peer.connect(s.room);c.on('open',()=>c.send({type:'hello',token,name:'Pending',version:modules.PROTOCOL_VERSION,attempt}));s.clock.advance(50);return c;}
+  const first=open(1);s.clock.advance(8000);const second=open(2);assert(!first.open&&second.open);s.clock.advance(7100);assert(!second.open);assert.equal(s.host.get('lanes').children.length,3);
+  const replacement=await join(s,false);assert.equal(replacement.get('connection-status').textContent,'Connected to host');
+  peer.destroy();phones.forEach(p=>p.go('home'));replacement.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
+test('pending registrations receive welcome retries but no periodic state traffic',async()=>{
+  const s=await setup(16),phone=await join(s,false),peer=s.transport.relay({room:s.room,host:false});s.clock.advance(10);const received=[];
+  const c=peer.connect(s.room);c.on('open',()=>c.send({type:'hello',token:'8'.repeat(32),name:'Pending',version:modules.PROTOCOL_VERSION,attempt:1}));c.on('data',m=>received.push(m));s.clock.advance(3000);
+  assert(received.some(m=>m.type==='welcome'));assert(!received.some(m=>m.type==='state'));
+  c.send({type:'heartbeat',id:received.find(m=>m.type==='welcome').id});s.clock.advance(1500);assert(received.some(m=>m.type==='state'));assert(s.host.get('race-status').textContent.includes('2 players'));
+  peer.destroy();phone.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});

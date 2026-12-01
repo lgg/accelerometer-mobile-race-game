@@ -9,8 +9,8 @@ export function parseInvite(input){
 }
 export function validateState(state){
   if(!state||!phases.has(state.phase)||!Number.isSafeInteger(state.round)||state.round<0||![60,100,150].includes(state.target)||![30,45,60].includes(state.seconds)||!Number.isFinite(state.remaining)||state.remaining<0||state.remaining>(state.phase==="countdown"?3000:state.phase==="running"?state.seconds*1000:0)||!Number.isInteger(state.maxPlayers)||state.maxPlayers<1||state.maxPlayers>MAX_PLAYERS||!Array.isArray(state.players)||state.players.length>state.maxPlayers)return false;
-  if(!state.players.every(p=>p&&typeof p.id==="string"&&p.id.length>0&&p.id.length<=80&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=24&&colors.has(p.color)&&typeof p.connected==="boolean"&&typeof p.bot==="boolean"&&Number.isSafeInteger(p.score)&&p.score>=0&&p.score<=state.target))return false;
-  return new Set(state.players.map(p=>p.id)).size===state.players.length&&new Set(state.players.map(p=>p.color)).size===state.players.length&&(state.winner===null||(state.phase==="finished"&&state.players.some(p=>p.id===state.winner)));
+  if(!Array.from(state.players).every(p=>p&&typeof p.id==="string"&&p.id.length>0&&p.id.length<=80&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=24&&colors.has(p.color)&&typeof p.connected==="boolean"&&typeof p.bot==="boolean"&&Number.isSafeInteger(p.score)&&p.score>=0&&p.score<=state.target&&(!["lobby","countdown"].includes(state.phase)||p.score===0)&&(!p.bot||p.connected)))return false;
+  return new Set(state.players.map(p=>p.id)).size===state.players.length&&new Set(state.players.map(p=>p.color)).size===state.players.length&&(state.winner===null||(state.phase==="finished"&&state.players.some(p=>p.id===state.winner&&p.score>0)));
 }
 export function acceptState(previous,next){
   if(!previous)return true;
@@ -19,6 +19,11 @@ export function acceptState(previous,next){
   const rank={countdown:0,running:1,finished:2,lobby:3};
   if(rank[next.phase]<rank[previous.phase])return false;
   if(next.phase===previous.phase&&["running","countdown"].includes(next.phase)&&next.remaining>previous.remaining)return false;
+  if(previous.phase!=="lobby"&&next.phase!=="lobby"){
+    const roster=new Map(previous.players.map(p=>[p.id,p]));
+    if(next.players.length!==roster.size||next.players.some(p=>{const old=roster.get(p.id);return !old||p.name!==old.name||p.color!==old.color||p.bot!==old.bot||p.score<old.score||previous.phase==="finished"&&p.score!==old.score;}))return false;
+    if(previous.phase==="finished"&&next.winner!==previous.winner)return false;
+  }
   return true;
 }
 

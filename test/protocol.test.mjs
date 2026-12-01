@@ -16,3 +16,15 @@ test('large room snapshot validates capacity, palette and immutable room size',(
 });
 
 test('room rules cannot change across snapshots or rounds',()=>{const r=createRace({maxPlayers:16}),s=r.snapshot(0);assert(!acceptState(s,{...s,target:60,round:1}));assert(!acceptState(s,{...s,seconds:30}));assert(acceptState(s,{...s,round:1}));});
+
+test('invalid sparse arrays, impossible phase scores and disconnected bots are rejected',()=>{
+  const r=createRace();r.add('a','A');const s=r.snapshot(0);assert(!validateState({...s,players:Array(1)}));assert(!validateState({...s,players:[{...s.players[0],score:2}]}));assert(!validateState({...s,players:[{...s.players[0],bot:true,connected:false}]}));assert(!validateState({...s,phase:'finished',winner:'a'}));
+});
+test('same round cannot roll back a score, replace racer identity or change a finished result',()=>{
+  const r=createRace();r.add('a','A');r.add('b','B');r.start(0);r.tick(3000);r.move('a',1,3000,4);const s=r.snapshot(3000);const players=s.players;
+  assert(!acceptState(s,{...s,players:[{...players[0],score:0},players[1]]}));
+  assert(!acceptState(s,{...s,players:[{...players[0],name:'New'},players[1]]}));
+  assert(!acceptState(s,{...s,players:[players[0]]}));
+  assert(acceptState(s,{...s,players:[{...players[0],connected:false},players[1]]}));
+  r.tick(48000);const finished=r.snapshot(48000);assert(!acceptState(finished,{...finished,winner:null}));assert(!acceptState(finished,{...finished,players:[{...players[0],score:5},players[1]]}));r.reset();assert(acceptState(finished,r.snapshot(48000)));
+});

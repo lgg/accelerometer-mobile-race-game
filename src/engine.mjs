@@ -1,4 +1,4 @@
-import {MAX_PLAYERS,RACER_COLORS} from './protocol.mjs?v=1.1.2';
+import {MAX_PLAYERS,RACER_COLORS} from './protocol.mjs?v=1.1.3';
 export const RACER_NAMES=Object.freeze(["Dom Toretto","Brian O'Conner","Letty Ortiz","Han Lue","Roman Pearce","Tej Parker","Mia Toretto","Gisele Yashar","Suki","Sean Boswell","Twinkie","Takashi (DK)","Deckard Shaw","Hobbs","Jakob Toretto","Cole Trickle","Lightning McQueen","Chick Hicks","Doc Hudson","Cruz Ramirez","Speed Racer","Racer X","Takumi Fujiwara","Keisuke Takahashi","Michael Schumacher","Ayrton Senna","Lewis Hamilton","Max Verstappen","Fernando Alonso","Sebastian Vettel","Niki Lauda","Kimi Räikkönen"]);
 export function randomRacerName(used=[],random=Math.random){
   const excluded=new Set(used.map(name=>name.toLowerCase()));

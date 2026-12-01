@@ -62,3 +62,8 @@ test('explicit diagnostic disposal works before open or without close event',()=
   const conn={peerConnection:pc,on(n,f){handlers[n]=f}};const snapshot=monitorConnection(conn,()=>{});
   assert(events.size>0);snapshot.dispose();assert.equal(events.size,0);snapshot.dispose();handlers.close();assert.equal(events.size,0);
 });
+
+test('late open callback outside a signaling attempt cannot revive timed-out peer',()=>{
+  const {peer,clock,instances}=signalingFixture();clock.advance(0);const inner=instances[0];inner.ready();inner.disconnect();peer.reconnect();clock.advance(15000);
+  assert(peer.disconnected&&!peer.connecting);inner.ready();assert(peer.disconnected);assert.equal(peer.connect('remote'),null);inner.disconnect();peer.reconnect();inner.ready();assert(!peer.disconnected);peer.destroy();assert.equal(clock.count,0);
+});
