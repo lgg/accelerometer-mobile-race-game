@@ -38,7 +38,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   const peer=new Emitter();peer.destroyed=false;peer.disconnected=true;peer.transport="relay";
   const random=()=>hex(webcrypto.getRandomValues(new Uint8Array(16)));
   const endpoint=host?"host":random();peer.id=host?room:endpoint;
-  const connections=new Map(),retired=new Set(),pendingSnapshots=new Map();let client,cipher,subscribed=false,rx=Promise.resolve(),tx=Promise.resolve(),incoming=0,queued=0,reliablePending=new Map(),ackSequence=0,epoch=0,connecting=false,connectTimer=null,closing=false,graceTimer=null,brokerFailure=null,ackTimer=null;
+  const connections=new Map(),retired=new Set(),pendingSnapshots=new Map();let client,cipher,subscribed=false,rx=Promise.resolve(),tx=Promise.resolve(),incoming=0,queued=0,volatilePending=0,reliablePending=new Map(),ackSequence=0,epoch=0,connecting=false,connectTimer=null,closing=false,graceTimer=null,brokerFailure=null,ackTimer=null;
   const destination=id=>cipher.topic+"/"+id;
   function notifyError(type){if(!peer.destroyed)peer.emit("error",{type});}
   function send(to,packet){
@@ -48,13 +48,13 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
     const snapshotKey=snapshot?to+":"+packet.channel:null,previous=snapshot?pendingSnapshots.get(snapshotKey):null;
     if(previous&&previous.packet.data.state.round===packet.data.state.round&&previous.packet.data.state.phase===packet.data.state.phase){previous.packet=packet;return true;}
     if(!snapshot)pendingSnapshots.delete(to+":"+packet.channel);
-    if(queued>=(host?(reliable?256:192):(reliable?128:96)))return false;
+    if(queued>=(host?(reliable?256:192):(reliable?128:96))||!reliable&&volatilePending>=(host?96:32))return false;
     if(reliable&&reliablePending.size>=(host?128:64)){brokerFailure?.("relay-ack-backlog");return false;}
-    const generation=epoch,ackId=reliable?++ackSequence:null,slot={packet};queued++;if(snapshot)pendingSnapshots.set(snapshotKey,slot);
+    const generation=epoch,ackId=reliable?++ackSequence:null,slot={packet};queued++;if(!reliable)volatilePending++;if(snapshot)pendingSnapshots.set(snapshotKey,slot);
     if(reliable){reliablePending.set(ackId,ackClock.now());armAckWatch(generation);}
-    const complete=error=>{
-      if(generation!==epoch)return;
-      if(reliable){reliablePending.delete(ackId);armAckWatch(generation);}
+    let completed=false;const complete=error=>{
+      if(completed||generation!==epoch)return;completed=true;
+      if(reliable){reliablePending.delete(ackId);armAckWatch(generation);}else volatilePending--;
       if(error)brokerFailure?.("relay-publish");
     };
     tx=tx.then(async()=>{
@@ -99,7 +99,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   };
   function armAckWatch(generation){ackClock.clearTimeout(ackTimer);ackTimer=null;if(!reliablePending.size||closing)return;const oldest=reliablePending.values().next().value;ackTimer=ackClock.setTimeout(()=>{if(generation===epoch&&reliablePending.size)brokerFailure?.("relay-ack-timeout");},Math.max(0,20000-(ackClock.now()-oldest)));}
   function invalidate(){
-    epoch++;pendingSnapshots.clear();reliablePending.clear();queued=0;incoming=0;tx=Promise.resolve();rx=Promise.resolve();brokerFailure=null;ackClock.clearTimeout(ackTimer);ackTimer=null;subscribed=false;connecting=false;peer.disconnected=true;clearTimeout(connectTimer);connectTimer=null;
+    epoch++;pendingSnapshots.clear();reliablePending.clear();queued=0;volatilePending=0;incoming=0;tx=Promise.resolve();rx=Promise.resolve();brokerFailure=null;ackClock.clearTimeout(ackTimer);ackTimer=null;subscribed=false;connecting=false;peer.disconnected=true;clearTimeout(connectTimer);connectTimer=null;
     for(const c of [...connections.values()])c.close(true);
   }
   function openBroker(){

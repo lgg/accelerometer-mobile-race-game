@@ -241,3 +241,18 @@ test('slow relay coalesces stale snapshots without dropping synchronization or p
     await waitDirectory(()=>!c.open);assert(!received.some(m=>m.revision>=503));
   }finally{host.destroy();phone.destroy();}
 });
+
+test('blocked MQTT volatile write callbacks cannot accumulate an unlimited queue',async()=>{
+  const mqtt=directoryBroker(),room='mr-r-'+'8'.repeat(32),host=createRelayPeer({room,host:true,mqtt,webcrypto}),phone=createRelayPeer({room,host:false,mqtt,webcrypto});
+  let hostConn;host.on('connection',c=>{hostConn=c;});const received=[];
+  try{
+    await waitDirectory(()=>!host.disconnected&&!phone.disconnected);const c=phone.connect(room);c.on('data',m=>received.push(m));await waitDirectory(()=>c.open&&hostConn?.open);
+    const brokerHost=mqtt.clients.find(x=>[...x.topics].some(t=>t.endsWith('/host'))),original=brokerHost.publish.bind(brokerHost),callbacks=[];
+    brokerHost.publish=(topic,payload,opts,cb)=>original(topic,payload,opts,opts.qos===0?()=>callbacks.push(cb):cb);
+    for(let i=0;i<96;i++)assert(hostConn.send({type:'state',sync:'challenge',revision:i+1,state:{round:1,phase:'running'}}));
+    await waitDirectory(()=>callbacks.length===96);assert.equal(hostConn.send({type:'state',sync:'challenge',revision:97,state:{round:1,phase:'running'}}),false);
+    assert(hostConn.send({type:'welcome',revision:98}));await waitDirectory(()=>received.some(m=>m.revision===98));
+    callbacks.splice(0).forEach(cb=>cb());assert(hostConn.send({type:'state',sync:'challenge',revision:99,state:{round:1,phase:'running'}}));
+    await waitDirectory(()=>received.some(m=>m.revision===99));assert(!host.disconnected);
+  }finally{host.destroy();phone.destroy();}
+});

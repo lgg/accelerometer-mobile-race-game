@@ -46,9 +46,16 @@ function boot(){
     if(typeof navigator.vibrate==="function")try{navigator.vibrate(0);}catch{}
     if(s.motionHandler)window.removeEventListener("devicemotion",s.motionHandler);
     if(s.wake)Promise.resolve(s.wake.release()).catch(()=>{});
-    if(graceful){if(s.mode==="join"&&s.conn?.open)safeSend(s.conn,{type:"leave"});if(s.mode==="host")for(const [c] of s.members)safeSend(c,{type:"room-closed"});if(s.compat&&s.peer?.flushAndDestroy){s.peer.flushAndDestroy();return;}}
-    for(const c of s.connections||[])try{c.close();}catch{}
-    try{s.conn?.close();}catch{}try{s.peer?.destroy();}catch{}
+    const dispose=()=>{for(const c of s.connections||[])try{c.close();}catch{}try{s.conn?.close();}catch{}try{s.peer?.destroy();}catch{}};
+    if(graceful){
+      let sent=false;
+      if(s.mode==="join"&&s.conn?.open)sent=safeSend(s.conn,{type:"leave"});
+      if(s.mode==="host")for(const [c] of s.members)sent=safeSend(c,{type:"room-closed"})||sent;
+      if(s.compat&&s.peer?.flushAndDestroy){s.peer.flushAndDestroy();return;}
+      // Give a direct data channel a bounded opportunity to deliver its last control message.
+      if(sent&&!s.compat){setTimeout(dispose,300);return;}
+    }
+    dispose();
   }
   function cleanURL(){if(location.search||location.hash)try{history.replaceState(null,"",location.pathname);}catch{}}
   function go(next,room=""){

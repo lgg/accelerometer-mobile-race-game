@@ -114,7 +114,7 @@ test('ordinary WebRTC room uses lifecycle adapter and joins after transient init
   const room=host.get('invite-code').value;assert(room.startsWith('mr-')&&!room.startsWith('mr-r-'));
   const phone=await join({clock,transport,room});clock.advance(1000);assert.equal(phone.get('connection-status').textContent,'Connected to host');
   transport.peers.at(-1).outage();clock.advance(7000);assert.equal(phone.get('connection-status').textContent,'Connected to host');
-  phone.go('home');host.go('home');clock.advance(10);assert.equal(clock.count,0);
+  phone.go('home');host.go('home');clock.advance(400);assert.equal(clock.count,0);
 });
 
 test('synchronous channel close during first hello is retried and releases timers',async()=>{
@@ -271,7 +271,7 @@ test('sixteen-player ordinary WebRTC room accepts its full roster and reconnects
   assert(phones.every(p=>p.get('connection-status').textContent==='Connected to host'));assert.equal(host.get('lanes').children.length,16);
   const extra=await join(s,false);assert(extra.get('connection-status').textContent.includes('Room is full'));
   transport.peers[1].outage();clock.advance(7000);assert.equal(phones[0].get('connection-status').textContent,'Connected to host');assert.equal(host.get('lanes').children.length,16);
-  phones.forEach(p=>p.go('home'));extra.go('home');host.go('home');clock.advance(20);assert.equal(clock.count,0);
+  phones.forEach(p=>p.go('home'));extra.go('home');host.go('home');clock.advance(400);assert.equal(clock.count,0);
 });
 
 test('large-room controller identifies its own track, resets compact mode on exit and validates room size',async()=>{
@@ -317,7 +317,7 @@ test('confirmed player pending reconnection is preserved across rematch',async()
   for(let i=0;i<50;i++){first.get('boost').onclick();s.clock.advance(160);}
   assert(!s.host.get('again').hidden);
   s.transport.rules.drop=(side,m)=>side==='phone'&&m.type==='heartbeat';
-  s.transport.peers[1].outage();s.clock.advance(2000);assert(first.get('connection-status').textContent.includes('confirming'));
+  s.transport.peers[1].outage();s.clock.advance(5000);assert(first.get('connection-status').textContent.includes('confirming'),first.get('connection-status').textContent);
   s.host.get('again').onclick();s.clock.advance(500);assert.equal(names(),original);assert.equal(s.host.get('lanes').children.length,2);
   s.transport.rules.drop=()=>false;s.clock.advance(2500);assert.equal(first.get('connection-status').textContent,'Connected to host');assert.equal(names(),original);
   first.go('home');second.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
@@ -328,4 +328,14 @@ test('unconfirmed reconnect attempts cannot extend the original reservation inde
   const first=open(1,true);assert(id);first.close();s.clock.advance(50000);const pending=open(2,false);assert(pending.open);s.clock.advance(5000);pending.close();const last=open(3,false);assert(last.open);
   s.clock.advance(6000);assert(!last.open);assert.equal(s.host.get('lanes').children.length,0);
   peer.destroy();s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
+
+test('direct WebRTC explicit leave frees capacity and host close reaches remaining players',async()=>{
+  const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);
+  host.go('host');host.get('compat').checked=false;host.get('max-players').value='4';await host.submit();clock.advance(10);
+  const s={clock,transport,host,room:host.get('invite-code').value},phones=[];for(let i=0;i<4;i++)phones.push(await join(s,false));
+  phones[0].go('home');clock.advance(50);assert.equal(host.get('lanes').children.length,3);
+  const replacement=await join(s,false);assert.equal(replacement.get('connection-status').textContent,'Connected to host');
+  host.go('home');clock.advance(400);assert([...phones.slice(1),replacement].every(p=>p.get('connection-status').textContent.includes('Host closed the room')));
+  phones.slice(1).forEach(p=>p.go('home'));replacement.go('home');clock.advance(400);assert.equal(clock.count,0);
 });

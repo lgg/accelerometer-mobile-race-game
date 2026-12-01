@@ -87,7 +87,7 @@ Multiplayer supports two transport modes. Select the mode when creating a room; 
 | **Compatibility room (default)** | Encrypted game messages over MQTT and secure WebSockets using the public EMQX test broker. Useful when direct WebRTC connections fail. |
 | **WebRTC** | PeerJS signaling and WebRTC data channels, with STUN and optional TURN relay configuration. Uncheck Compatibility room to use this mode. |
 
-Rooms with more than eight racers use compact tracks and a slower state update cadence (400 ms during races) to reduce traffic. On narrow screens the controller's own track appears first. The relay coalesces queued same-phase snapshots, retaining the newest state without combining registration or resynchronization messages. Large rooms have simulated regression coverage but real-network capacity is not guaranteed.
+Rooms with more than eight racers use compact tracks and a slower state update cadence (400 ms during races) to reduce traffic. On narrow screens the controller's own track appears first. The relay coalesces queued same-phase snapshots, retaining the newest state without combining registration or resynchronization messages. Pending broker writes are bounded separately from the encryption queue, leaving capacity for control messages. Large rooms have simulated regression coverage but real-network capacity is not guaranteed.
 
 The eight-digit code is resolved through a live MQTT request/reply lookup, even for WebRTC rooms. Long invitation links and QR codes bypass that lookup. No permanent room directory is stored by the application.
 
