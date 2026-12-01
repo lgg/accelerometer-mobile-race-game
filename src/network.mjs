@@ -27,7 +27,8 @@ export function monitorConnection(conn,report){
   const failure=e=>{error="ICE error "+(Number.isFinite(e.errorCode)?e.errorCode:"unknown");update();};
   const handlers=[["icecandidate",candidate],["icecandidateerror",failure],["iceconnectionstatechange",update],["icegatheringstatechange",update],["connectionstatechange",update],["signalingstatechange",update]];
   for(const [name,fn] of handlers)pc.addEventListener(name,fn);
-  conn.on("open",update);conn.on("close",()=>{closed=true;for(const [name,fn] of handlers)pc.removeEventListener(name,fn);});update();
+  const dispose=()=>{if(closed)return;closed=true;for(const [name,fn] of handlers)pc.removeEventListener(name,fn);};
+  conn.on("open",update);conn.on("close",dispose);snapshot.dispose=dispose;update();
   return snapshot;
 }
 

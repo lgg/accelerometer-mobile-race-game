@@ -43,3 +43,6 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 - [ ] Close the channel synchronously during registration confirmation or host snapshot broadcast; no false connected state, leaked timeout or stale broadcast.
 
 - [ ] Initial signaling unavailable for the full retry window, then recovers on explicit retry; host cannot start while browser is offline.
+
+- [ ] Exhaust host signaling retries, restore connectivity and click Restore room connection; the original invite code and game remain intact. Test destroyed signaling peer recovery and old callback isolation.
+- [ ] Close a WebRTC channel before it opens: ICE diagnostic listeners are removed even if PeerJS does not emit close.

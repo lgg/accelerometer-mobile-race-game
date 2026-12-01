@@ -93,3 +93,7 @@ WebRTC signaling now has a PeerJS lifecycle adapter: no new data connection befo
 After automatic connection retries are exhausted, Retry connection creates a new transport for the same room and retains the player token and monotonically increasing attempt number. A still-valid host reservation preserves identity/score; after expiration the player may only rejoin in the lobby. Old transport callbacks cannot change the active controller. Host rematches retain still-reserved offline players (with reset scores). Explicit rejection remains terminal. No protocol change.
 
 Initial signaling failure is also recoverable from the same controller screen. Offline hosts cannot start a new round from stale online-player counts.
+
+## v1.0.11
+
+Hosts can explicitly restore the same room after signaling retry exhaustion or a destroyed signaling peer, without resetting the race or changing the QR code. Existing valid reservations remain subject to the 60-second expiration. Explicit diagnostic listener disposal covers PeerJS channels closed before their open event. No protocol change.

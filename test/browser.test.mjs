@@ -162,3 +162,19 @@ test('offline host cannot start a race using stale player state',async()=>{
   s.host.listeners.get('online')();s.clock.advance(100);assert(!s.host.get('start').disabled);
   phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('host retry exhaustion can restore same room and permit new player without resetting UI',async()=>{
+  const s=await setup();const old=s.transport.peers[0];s.transport.rules.failSignaling=100;old.outage();s.clock.advance(70000);
+  assert(!s.host.get('retry-host').hidden);assert.equal(s.host.get('invite-code').value,s.room);
+  s.transport.rules.failSignaling=0;s.host.get('retry-host').onclick();s.clock.advance(10000);
+  assert(s.host.get('retry-host').hidden);assert.equal(s.host.get('invite-code').value,s.room);
+  const phone=await join(s);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('destroyed host peer can be recreated with same room; late old events are ignored',async()=>{
+  const s=await setup();const old=s.transport.peers[0];old.destroy();old.emit('error',{type:'relay-network'});assert(!s.host.get('retry-host').hidden);
+  s.host.get('retry-host').onclick();s.clock.advance(1000);assert(s.host.get('retry-host').hidden);assert.equal(s.host.get('invite-code').value,s.room);assert(s.transport.peers[1]!==old);
+  old.emit('error',{type:'relay-init'});old.emit('disconnected');assert(s.host.get('retry-host').hidden);
+  const phone=await join(s);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});

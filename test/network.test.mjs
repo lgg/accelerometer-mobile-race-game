@@ -56,3 +56,9 @@ test('hung signaling reconnect does not destroy an established PeerJS object',()
   assert(peer.disconnected&&!peer.connecting);assert(!inner.destroyed);assert(inner.disconnected);
   peer.reconnect();assert.equal(instances.length,1);inner.ready();assert(peer.connect('remote').ok);peer.destroy();assert.equal(clock.count,0);
 });
+
+test('explicit diagnostic disposal works before open or without close event',()=>{
+  const events=new Map(),handlers={};const pc={addEventListener(n,f){events.set(n,f)},removeEventListener(n){events.delete(n)}};
+  const conn={peerConnection:pc,on(n,f){handlers[n]=f}};const snapshot=monitorConnection(conn,()=>{});
+  assert(events.size>0);snapshot.dispose();assert.equal(events.size,0);snapshot.dispose();handlers.close();assert.equal(events.size,0);
+});
