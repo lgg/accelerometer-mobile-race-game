@@ -111,7 +111,7 @@ function boot(){
       const progress=p.score/state.target;l.track.style.setProperty("--lane","var(--"+p.color+")");l.track.style.setProperty("--progress",String(progress));l.trail.style.width=progress*100+"%";
     }
     if(s.mode!=="join"){
-      $("start").hidden=state.phase!=="lobby";$("start").disabled=n===0;$("again").hidden=state.phase!=="finished";
+      $("start").hidden=state.phase!=="lobby";$("start").disabled=n===0||Boolean(s.offline&&s.mode==="host");$("again").hidden=state.phase!=="finished";
     }
     if(s.mode!=="host"){
       const connected=s.mode==="solo"||s.ready&&s.conn?.open&&!s.awaitingFresh&&!s.offline;
@@ -163,7 +163,7 @@ function boot(){
     s.resumeTimer=setTimeout(()=>{if(active(s)&&s.awaitingFresh)s.loseConnection?.("No fresh state after resume. Reconnecting…");},RESUME_TIMEOUT);
   }
   document.addEventListener("visibilitychange",()=>{const s=session;if(!s)return;s.wakeRetryAt=0;s.filter.reset();if(document.visibilityState==="visible"){if(s.mode==="solo"&&s.state)render(s,s.state);else revalidate(s);}else{clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;}syncWake(s);});
-  window.addEventListener("offline",()=>{const s=session;if(!active(s)||s.mode==="solo"||s.rejected)return;s.offline=true;if(s.exhausted)return;clearTimeout(s.retry);s.retry=null;clearTimeout(s.reconnectSignal);s.reconnectSignal=null;clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;if(s.mode==="join"){if(s.conn)s.loseConnection?.("Network offline · waiting for connection…");}$(s.mode==="host"?"network-status":"connection-status").textContent="Network offline · waiting for connection…";});
+  window.addEventListener("offline",()=>{const s=session;if(!active(s)||s.mode==="solo"||s.rejected)return;s.offline=true;if(s.exhausted)return;clearTimeout(s.retry);s.retry=null;clearTimeout(s.reconnectSignal);s.reconnectSignal=null;clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;if(s.mode==="join"){if(s.conn)s.loseConnection?.("Network offline · waiting for connection…");}else $("start").disabled=true;$(s.mode==="host"?"network-status":"connection-status").textContent="Network offline · waiting for connection…";});
   window.addEventListener("online",()=>{const s=session;if(!active(s)||s.mode==="solo")return;s.offline=false;revalidate(s);});
   $("motion").onclick=async()=>{
     const s=session;if(!s||s.mode==="host"||!mobile)return;audioUnlock();
@@ -185,7 +185,7 @@ function boot(){
     }catch(error){if(active(s))$("motion-status").textContent=(error?.message||"Motion unavailable")+". Check permissions and retry.";}
     finally{if(active(s))$("motion").disabled=false;}
   };
-  $("start").onclick=()=>{const s=session;if(!s?.race)return;audioUnlock();s.race.start(now());publish(s);};
+  $("start").onclick=()=>{const s=session;if(!s?.race||s.mode==="host"&&s.offline)return;audioUnlock();s.race.start(now());publish(s);};
   $("again").onclick=()=>{const s=session;if(!s?.race)return;if(s.mode==="host")expireReservations(s,now());s.race.reset({preserveOffline:s.mode==="host"?new Set(s.reservations.keys()):undefined});if(s.mode==="host"){const ids=new Set(s.race.snapshot(now()).players.map(p=>p.id));for(const [token,id] of s.tokens)if(!ids.has(id)){s.tokens.delete(token);s.tokenAttempts.delete(token);}for(const id of s.reservations.keys())if(!ids.has(id))s.reservations.delete(id);for(const rec of [...s.members.values()])if(!ids.has(rec.id))rec.terminate();}publish(s);};
   function makeSession(mode){return {mode,closed:false,lastPulse:-Infinity,filter:motionFilter(),connections:new Set(),members:new Map(),tokens:new Map(),tokenAttempts:new Map(),reservations:new Map(),handshakes:new Map(),lanes:new Map(),ready:false,canMove:false,revision:0,receivedRevision:0,offline:false};}
   function initLocal(s,race){s.race=race;openGame(s);publish(s);s.loop=setInterval(()=>{if(active(s)){s.race.tick(now());publish(s);}},100);}
@@ -276,8 +276,8 @@ function boot(){
     if(s.reconnectSignal||s.peer.connecting||s.signalPaused)return;
     if(s.signalOnlineAt!=null&&now()-s.signalOnlineAt>30000)s.signalAttempts=0;
     s.signalOnlineAt=null;
-    if((s.signalAttempts||0)>=6){if(s.mode==="join"&&!s.compat&&s.ready&&s.conn?.open){s.signalPaused=true;$("join-diagnostics").textContent="Signaling unavailable · existing WebRTC data channel remains active.";return;}if(s.mode==="host"&&!s.race||s.mode==="join"&&!s.everOpened){failSetup(s,"Network service unavailable after repeated attempts. Try again.");return;}s.exhausted=true;if(s.mode==="join"){finishJoin(s,"Network service unavailable. Retry the same room when connectivity returns.");}else $("network-status").textContent="Network service unavailable. Leave and create a fresh room.";return;}
-    s.reconnectSignal=setTimeout(()=>{s.reconnectSignal=null;if(active(s)&&!s.offline&&!s.rejected&&!s.exhausted&&s.peer.disconnected&&!s.peer.destroyed){s.signalAttempts=(s.signalAttempts||0)+1;try{s.peer.reconnect();}catch{}if(s.peer.disconnected&&!s.peer.connecting)retrySignal(s);}},Math.min(12000,2500+2000*(s.signalAttempts||0)));
+    if((s.signalAttempts||0)>=6){if(s.mode==="join"&&!s.compat&&s.ready&&s.conn?.open){s.signalPaused=true;$("join-diagnostics").textContent="Signaling unavailable · existing WebRTC data channel remains active.";return;}if(s.mode==="host"&&!s.race){failSetup(s,"Network service unavailable after repeated attempts. Try again.");return;}s.exhausted=true;if(s.mode==="join"){finishJoin(s,"Network service unavailable. Retry the same room when connectivity returns.");}else $("network-status").textContent="Network service unavailable. Leave and create a fresh room.";return;}
+    const peer=s.peer;s.reconnectSignal=setTimeout(()=>{if(!active(s)||s.peer!==peer)return;s.reconnectSignal=null;if(!s.offline&&!s.rejected&&!s.exhausted&&peer.disconnected&&!peer.destroyed){s.signalAttempts=(s.signalAttempts||0)+1;try{s.peer.reconnect();}catch{}if(s.peer.disconnected&&!s.peer.connecting)retrySignal(s);}},Math.min(12000,2500+2000*(s.signalAttempts||0)));
   }
   function failSetup(s,msg){
     if(!active(s))return;stopSession();show("setup");$("submit").disabled=false;status(msg);
@@ -307,7 +307,7 @@ function boot(){
     function connect(){
       if(!currentPeer()||s.offline||peer.destroyed||peer.disconnected||peer.connecting||s.conn||s.rejected||s.exhausted)return;
       clearTimeout(s.retry);clearInterval(s.helloTimer);s.ready=false;s.pendingId=null;s.receivedRevision=0;s.awaitingFresh=false;s.syncToken=null;s.canMove=false;$("controller-title").textContent="Connecting…";$("boost").disabled=true;
-      let c;try{c=s.peer.connect(room,{reliable:true,serialization:"json"});}catch{}if(!c){if(s.peer.disconnected||s.peer.connecting){retrySignal(s);return;}s.attempt++;if(s.attempt>=MAX_ATTEMPTS){finishJoin(s,"Unable to open a connection. Retry the same room.");return;}$("connection-status").textContent="Transport unavailable. Retrying…";s.retry=setTimeout(connect,2500);return;}s.conn=c;s.connections.add(c);const attempt=s.connectionAttempt=(s.connectionAttempt||0)+1;
+      let c;try{c=s.peer.connect(room,{reliable:true,serialization:"json"});}catch{}if(!currentPeer()){try{c?.close();}catch{}return;}if(!c){if(peer.disconnected||peer.connecting){retrySignal(s);return;}s.attempt++;if(s.attempt>=MAX_ATTEMPTS){finishJoin(s,"Unable to open a connection. Retry the same room.");return;}$("connection-status").textContent="Transport unavailable. Retrying…";s.retry=setTimeout(connect,2500);return;}s.conn=c;s.connections.add(c);const attempt=s.connectionAttempt=(s.connectionAttempt||0)+1;
       const current=()=>currentPeer()&&s.conn===c;
       const report=message=>{if(current())$("join-diagnostics").textContent=message;};
       const diagnostic=monitorConnection(c,report);
@@ -348,12 +348,12 @@ function boot(){
     s.reconnectNow=connect;
     s.heartbeat=setInterval(()=>{if(currentPeer()&&!s.offline&&(s.ready||s.pendingId))safeSend(s.conn,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId,sync:s.awaitingFresh?s.syncToken:null});},HEARTBEAT_INTERVAL);
     s.watchdog=setInterval(()=>{if(currentPeer()&&!s.offline&&s.ready&&!s.awaitingFresh&&document.visibilityState==="visible"&&now()-s.lastStateAt>CLIENT_STALE)s.loseConnection?.("Host stopped responding. Reconnecting…");},3000);
-    s.startupTimeout=setTimeout(()=>{if(currentPeer()&&!s.everOpened){if(restarting)finishJoin(s,"Signaling service unavailable. Retry the same room.");else failSetup(s,"Signaling service unavailable. Please try again.");}},STARTUP_TIMEOUT);
+    s.startupTimeout=setTimeout(()=>{if(currentPeer()&&!s.everOpened)finishJoin(s,"Signaling service unavailable. Retry the same room.");},STARTUP_TIMEOUT);
     peer.on("open",()=>{if(!currentPeer()||s.rejected||s.exhausted)return;s.everOpened=true;clearTimeout(s.startupTimeout);clearTimeout(s.reconnectSignal);s.reconnectSignal=null;s.signalOnlineAt=now();s.signalPaused=false;if(!s.conn&&!s.rejected&&!s.exhausted){clearTimeout(s.connectTimeout);connect();}});
     peer.on("disconnected",()=>{if(currentPeer()&&!s.rejected&&!s.exhausted&&!s.offline){if(!s.conn||s.compat){s.canMove=false;$("boost").disabled=true;$("connection-status").textContent="Network service disconnected · reconnecting…";}retrySignal(s);}});
     peer.on("error",error=>{
       if(!currentPeer())return;
-      if(s.rejected||s.exhausted||s.offline)return;if(peer.destroyed||error.type==="relay-init"){if(restarting||s.everOpened)finishJoin(s,"Unable to connect: "+(error.type||"network error"));else failSetup(s,"Unable to connect: "+(error.type||"network error"));return;}if(!s.ready)$("join-diagnostics").textContent="Network event: "+String(error.type||"unknown").slice(0,40);
+      if(s.rejected||s.exhausted||s.offline)return;if(peer.destroyed||error.type==="relay-init"){finishJoin(s,"Unable to connect: "+(error.type||"network error"));return;}if(!s.ready)$("join-diagnostics").textContent="Network event: "+String(error.type||"unknown").slice(0,40);
       if(error.type==="peer-unavailable"&&s.conn&&!s.ready)s.loseConnection?.("Host not found. Retrying…");
       else if(s.peer.disconnected)retrySignal(s);
     });

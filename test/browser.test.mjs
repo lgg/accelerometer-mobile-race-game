@@ -85,7 +85,7 @@ test('old state and welcome cannot roll score or liveness backwards',async()=>{
 });
 test('capacity rejection is terminal even when the network service disconnects later',async()=>{
   const s=await setup(),phones=[];for(let i=0;i<5;i++)phones.push(await join(s));
-  assert(s.host.get('race-status').textContent.includes('4 players'));assert(phones[4].get('connection-status').textContent.includes('Room is full'));
+  assert(s.host.get('race-status').textContent.includes('4 players'));assert(phones[4].get('connection-status').textContent.includes('Room is full'));assert(phones[4].get('retry-connection').hidden);
   const count=s.transport.pairs.length;s.transport.peers[5].outage();s.clock.advance(200000);assert.equal(s.transport.pairs.length,count);assert(phones[4].get('connection-status').textContent.includes('Room is full'));
   phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
@@ -124,11 +124,11 @@ test('synchronous channel close during first hello is retried and releases timer
 });
 
 test('manual retry after exhausted channel retries rejoins same room without duplicate player',async()=>{
-  const s=await setup();const phone=await join(s,false);const first=s.transport.pairs[0].c;const initial=s.transport.peers[1];const sent=[];s.transport.rules.drop=(side,m)=>{if(side==='phone'&&m.type==='hello')sent.push(m);return side==='host'&&m.type==='welcome'||side==='host'&&m.type==='state';};
+  const s=await setup();const phone=await join(s,false);const initialLane=s.host.get('lanes').children[0];const first=s.transport.pairs[0].c;const initial=s.transport.peers[1];const sent=[];s.transport.rules.drop=(side,m)=>{if(side==='phone'&&m.type==='hello')sent.push(m);return side==='host'&&m.type==='welcome'||side==='host'&&m.type==='state';};
   initial.outage();s.clock.advance(50000);assert(!phone.get('retry-connection').hidden);assert(initial.destroyed);assert(phone.get('boost').disabled);
   const old=s.transport.peers.at(-1);s.transport.rules.drop=(side,m)=>{if(side==='phone'&&m.type==='hello')sent.push(m);return false;};
   phone.get('retry-connection').onclick();s.clock.advance(1000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(phone.get('retry-connection').hidden);
-  assert(sent.length>1);assert.equal(sent[0].token,sent.at(-1).token);assert(sent.at(-1).attempt>sent[0].attempt);assert(s.host.get('race-status').textContent.includes('1 player ready'));
+  assert(sent.length>1);assert.equal(sent[0].token,sent.at(-1).token);assert(sent.at(-1).attempt>sent[0].attempt);assert(s.host.get('race-status').textContent.includes('1 player ready'));assert.equal(s.host.get('lanes').children[0],initialLane);
   old.emit('error',{type:'relay-init'});first.emit('close');s.clock.advance(100);assert.equal(phone.get('connection-status').textContent,'Connected to host');
   phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
@@ -147,4 +147,18 @@ test('rematch retains unexpired reservation and permits same player to reconnect
   assert(!s.host.get('again').hidden);s.host.get('again').onclick();s.clock.advance(300);
   assert.equal(s.host.get('lanes').children.length,2);phone.listeners.get('online')();s.clock.advance(6000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('2 players'));
   phone.go('home');other.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+
+test('signaling exhaustion before first open is manually recoverable without leaving game',async()=>{
+  const s=await setup();s.transport.rules.failSignaling=100;const phone=await join(s);s.clock.advance(70000);
+  assert(!phone.get('retry-connection').hidden);assert(!phone.get('game').hidden);assert(phone.get('boost').disabled);
+  const old=s.transport.peers.at(-1);assert(old.destroyed);s.transport.rules.failSignaling=0;
+  phone.get('retry-connection').onclick();s.clock.advance(1000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(phone.get('retry-connection').hidden);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('offline host cannot start a race using stale player state',async()=>{
+  const s=await setup();const phone=await join(s);assert(!s.host.get('start').disabled);
+  s.host.listeners.get('offline')();s.host.get('start').onclick();s.clock.advance(100);assert(s.host.get('start').disabled);assert.equal(s.host.get('race-title').textContent,'Waiting for racers');
+  s.host.listeners.get('online')();s.clock.advance(100);assert(!s.host.get('start').disabled);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });

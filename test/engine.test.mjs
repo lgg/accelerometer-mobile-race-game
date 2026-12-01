@@ -16,3 +16,9 @@ test('mobile detection includes iPad desktop UA but not touch Windows desktop',(
 
 test('pending network players cannot start or move; temporary outage preserves score and round',()=>{const r=createRace({allowReconnect:true});assert(r.add('a','A',{connected:false}));assert(!r.start(0));assert(r.connection('a',true));assert(r.start(0));r.tick(3000);assert(r.move('a',1,3000,4));assert(r.connection('a',false,{preserve:true}));assert.equal(r.snapshot(4000).phase,'running');assert(!r.move('a',1,4000,4));assert(r.connection('a',true));assert.equal(r.snapshot(4000).players[0].score,4);assert(r.move('a',1,4000,4));});
 test('offline reservations occupy lobby slots until explicitly released',()=>{const r=createRace({maxPlayers:1,allowReconnect:true});assert(r.add('a','A',{connected:false}));assert(!r.add('b','B'));assert(r.removeOffline('a'));assert(r.add('b','B'));assert(!r.removeOffline('b'));});
+
+test('rematch retains reserved offline players but drops expired offline players',()=>{
+  const race=createRace({allowReconnect:true});race.add('one','One');race.add('two','Two');race.add('three','Three');
+  race.start(0);race.tick(3000);race.move('one',1,3000,4);race.connection('two',false,{preserve:true});race.connection('three',false,{preserve:true});race.tick(48000);
+  assert(race.reset({preserveOffline:new Set(['two'])}));const state=race.snapshot(48000);assert.equal(state.phase,'lobby');assert.equal(state.players.length,2);assert.equal(state.players.find(p=>p.id==='two').connected,false);assert.equal(state.players.find(p=>p.id==='one').score,0);assert(race.connection('two',true));
+});
