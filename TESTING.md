@@ -16,3 +16,5 @@
 Automated tests: `npm test` (Node 20+); syntax check: `npm run check`.
 
 Additional regression cases: paste a full invitation link; leave during countdown; disconnect without a close event; reconnect while another player remains; reject old rounds and malformed snapshots; suspend and resume the browser; deny the sensor permission and retry.
+
+Connection regressions: delay ICE establishment past 8 and 12 seconds; allow registration only after DataChannel open; verify three attempts then stop; test automatic/direct/custom TURN modes and inspect redacted diagnostics.

@@ -1,6 +1,7 @@
 import {createRace} from './engine.mjs';
 import {motionFilter} from './motion.mjs';
 import {validateState, parseInvite, acceptState} from './protocol.mjs';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, iceConfig, readTurn, monitorConnection} from './network.mjs';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -53,7 +54,7 @@ function boot(){
     $("setup-title").textContent={host:"Host a game",join:"Join a game",solo:"Solo race"}[next];
     $("setup-desc").textContent={host:"Open this screen on a computer or TV, then invite friends.",join:"Enter the room code from the host screen.",solo:"Race against bots using motion, touch or your keyboard."}[next];
     $("room-fields").hidden=next!=="join";$("race-fields").hidden=next==="join";$("bot-field").hidden=next!=="solo";
-    $("room-code").required=next==="join";$("room-code").value=room;$("submit").disabled=false;
+    $("network-options").hidden=next==="solo";$("room-code").required=next==="join";$("room-code").value=room;$("submit").disabled=false;
     $("submit").textContent={host:"Create room",join:"Connect",solo:"Play solo"}[next];status("");show("setup");
   }
   document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
@@ -80,7 +81,7 @@ function boot(){
     $("lanes").replaceChildren();s.lanes=new Map();
     $("race-title").textContent="Waiting for racers";$("race-status").textContent="";$("timer").textContent="—";$("start").disabled=true;$("again").hidden=true;$("start").hidden=false;
     $("boost").disabled=true;$("controller-title").textContent="Ready?";$("motion-status").textContent="Enable motion or use the button below.";$("motion").disabled=false;$("motion").textContent="Enable motion";$("meter").style.width="0%";
-    $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;show("game");
+    $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;$("host-diagnostics").textContent="";$("join-diagnostics").textContent="";show("game");
   }
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
   function render(s,state){
@@ -196,7 +197,12 @@ function boot(){
   function hostConnection(s,c){
     if(!active(s)||s.connections.size>=12){try{c.close();}catch{}return;}
     s.connections.add(c);let rec=null,closedFlag=false,rejecting=false;
-    const handshakeTimer=setTimeout(()=>{if(!rec)terminate();},8000);s.handshakes.set(c,handshakeTimer);
+    const report=message=>{if(active(s))$("host-diagnostics").textContent=message;};
+    const diagnostic=monitorConnection(c,report);
+    function armHandshake(ms){clearHandshake();s.handshakes.set(c,setTimeout(()=>{if(!rec){report("Incoming connection timed out · "+diagnostic());terminate();}},ms));}
+    armHandshake(CONNECT_TIMEOUT+5000);
+    c.on("open",()=>{if(!closedFlag&&!rec){report("Data channel open · awaiting registration");armHandshake(REGISTER_TIMEOUT);}});
+    if(c.open)armHandshake(REGISTER_TIMEOUT);
     function clearHandshake(){clearTimeout(s.handshakes.get(c));s.handshakes.delete(c);}
     function closed(){
       if(closedFlag)return;closedFlag=true;clearHandshake();s.connections.delete(c);
@@ -221,7 +227,7 @@ function boot(){
           s.tokens.set(msg.token,id);
         }
         clearHandshake();rec={id,token:msg.token,lastSeen:now(),terminate};s.members.set(c,rec);
-        safeSend(c,{type:"welcome",id});publish(s);return;
+        safeSend(c,{type:"welcome",id});report("Player registered · "+diagnostic());publish(s);return;
       }
       if(s.members.get(c)!==rec)return;
       if(msg.type==="heartbeat"){rec.lastSeen=now();return;}
@@ -238,7 +244,7 @@ function boot(){
     if(!active(s))return;stopSession();show("setup");$("submit").disabled=false;status(msg);
   }
   function host(s,opts){
-    const room="mr-"+randomId();s.room=room;const peer=s.peer=new window.Peer(room,{debug:0});
+    const room="mr-"+randomId();s.room=room;const peer=s.peer=new window.Peer(room,{debug:1,config:iceConfig(s.networkMode,s.turn)});
     s.connectTimeout=setTimeout(()=>failSetup(s,"Could not create room. Check the signaling service and try again."),18000);
     peer.on("connection",c=>{if(s.race)hostConnection(s,c);else c.close();});
     peer.on("open",()=>{
@@ -256,23 +262,26 @@ function boot(){
     });
   }
   function join(s,room,name){
-    s.room=room;s.token=randomId();s.name=name;s.attempt=0;s.exhausted=false;s.peer=new window.Peer(undefined,{debug:0});
+    s.room=room;s.token=randomId();s.name=name;s.attempt=0;s.exhausted=false;s.peer=new window.Peer(undefined,{debug:1,config:iceConfig(s.networkMode,s.turn)});
     openGame(s);$("connection-status").textContent="Connecting to host…";
     function connect(){
       if(!active(s)||s.peer.destroyed||s.peer.disconnected||s.conn||s.rejected||s.exhausted)return;
       clearTimeout(s.retry);s.ready=false;$("controller-title").textContent="Connecting…";$("boost").disabled=true;
       let c;try{c=s.peer.connect(room,{reliable:true,serialization:"json"});}catch{failSetup(s,"Unable to open WebRTC connection. Try again.");return;}if(!c){failSetup(s,"Unable to open WebRTC connection. Try again.");return;}s.conn=c;s.connections.add(c);
       const current=()=>active(s)&&s.conn===c;
+      const report=message=>{if(current())$("join-diagnostics").textContent=message;};
+      const diagnostic=monitorConnection(c,report);
       function lost(reason){
         if(!current())return;clearTimeout(s.connectTimeout);s.ready=false;s.conn=null;s.connections.delete(c);syncWake(s);
         try{c.close();}catch{}
-        $("boost").disabled=true;$("controller-title").textContent="Connection lost";$("connection-status").textContent=reason;
+        $("boost").disabled=true;$("controller-title").textContent="Connection lost";$("connection-status").textContent=reason;$("join-diagnostics").textContent=diagnostic();
         if(s.rejected)return;
-        s.attempt++;if(s.attempt>5){s.exhausted=true;$("connection-status").textContent="Unable to reach host. Leave and join again using a fresh invite.";return;}
+        s.attempt++;if(s.attempt>=MAX_ATTEMPTS){s.exhausted=true;$("connection-status").textContent="Unable to establish a connection after "+MAX_ATTEMPTS+" attempts. Check diagnostics, then leave and try again with a different network mode or TURN server.";return;}
         s.retry=setTimeout(connect,Math.min(8000,1000*2**(s.attempt-1)));
       }
-      s.connectTimeout=setTimeout(()=>lost("Connection timed out. Retrying…"),12000);
-      c.on("open",()=>{if(current())safeSend(c,{type:"hello",token:s.token,name});});
+      function opened(){if(!current()||s.helloSent===c)return;s.helloSent=c;clearTimeout(s.connectTimeout);$("connection-status").textContent="Data channel open · registering…";s.connectTimeout=setTimeout(()=>lost("Registration timed out. Retrying…"),REGISTER_TIMEOUT);safeSend(c,{type:"hello",token:s.token,name});}
+      s.connectTimeout=setTimeout(()=>lost("WebRTC channel timed out. Retrying…"),CONNECT_TIMEOUT);
+      c.on("open",opened);if(c.open)opened();
       c.on("data",msg=>{
         if(!current()||!msg||typeof msg!=="object")return;
         if(msg.type==="reject"){s.rejected=true;lost(String(msg.reason||"Host rejected connection").slice(0,180));return;}
@@ -281,7 +290,7 @@ function boot(){
         }
         if(msg.type==="state"&&s.ready&&validateState(msg.state)&&msg.state.players.some(p=>p.id===s.playerId&&p.connected)&&acceptState(s.state,msg.state)){clearTimeout(s.connectTimeout);s.attempt=0;s.lastStateAt=now();if($("connection-status").textContent!=="Connected to host")$("connection-status").textContent="Connected to host";render(s,msg.state);}
       });
-      c.on("close",()=>lost("Connection lost. Reconnecting…"));c.on("error",()=>lost("Connection error. Reconnecting…"));
+      c.on("close",()=>lost("Connection lost. Reconnecting…"));c.on("error",error=>lost("Connection error ("+(error?.type||"transport")+"). Reconnecting…"));
       s.loseConnection=lost;
     }
     s.heartbeat=setInterval(()=>{if(active(s)&&s.ready)safeSend(s.conn,{type:"heartbeat"});},2000);
@@ -300,7 +309,8 @@ function boot(){
     event.preventDefault();if(session)return;audioUnlock();const selected=mode,room=parseInvite($("room-code").value),name=$("nickname").value.trim().slice(0,24)||"Racer";
     if(selected==="join"&&!validRoom(room)){status("Enter the full room code from the host screen.");return;}
     const opts={target:Number($("target").value),seconds:Number($("duration").value)};
-    const s=session=makeSession(selected),g=++generation;$("submit").disabled=true;
+    let turn=null;try{if(selected!=="solo")turn=readTurn($("turn-url").value,$("turn-user").value,$("turn-password").value);}catch(error){status(error.message);return;}
+    const s=session=makeSession(selected),g=++generation;s.networkMode=$("network-mode").value||"auto";s.turn=turn;if(s.networkMode==="relay"&&!turn){stopSession();status("Relay-only mode requires your own TURN server credentials.");return;}$("submit").disabled=true;
     try{
       if(selected==="solo"){solo(s,opts);return;}
       status("Connecting to the signaling service…");await loadPeer();

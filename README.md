@@ -46,3 +46,13 @@ Target: current Chrome/Edge, Firefox and Safari on desktop; Chrome on Android an
 References: [PeerServer Cloud](https://peerjs.com/server/cloud), [DeviceMotion permission](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent/requestPermission_static), [WebKit Safari 18](https://webkit.org/blog/15865/webkit-features-in-safari-18-0/), [iOS 26.5 haptics issue](https://github.com/flarum/framework/issues/4694).
 
 MIT licensed. All artwork in this repository is original CSS/SVG; no old project assets are required.
+
+## Connection troubleshooting
+
+Room creation confirms only the signaling connection. The WebRTC channel is negotiated separately. Version 1.0.2 waits up to 45 seconds for ICE/DTLS and another 10 seconds for registration, exposes connection diagnostics on both screens, and stops after three consecutive failed attempts.
+
+- First try Automatic on both devices on the same Wi-Fi, with VPN/proxy disabled if practical. Keep the host tab open.
+- If that fails, try Direct on both devices (omits PeerJS TURN servers, retains Google and Cloudflare STUN). Create a fresh room.
+- For restrictive networks, configure a TURN server with valid credentials on both devices. Relay-only requires a custom TURN entry. No credentials are committed or saved to browser storage. TURN over TLS/TCP 443 may help networks blocking UDP.
+- Expand Connection diagnostics on both devices: the status contains ICE/signaling states, data channel state, candidate types and error codes, not IP addresses. A room with no incoming offer indicates signaling trouble; a channel stuck in checking with no relay candidate indicates possible NAT/firewall/relay failure.
+- Public PeerJS signaling and TURN availability are not guaranteed. No additional backend is required for normal operation, but reliable connectivity across every network cannot be guaranteed without working TURN.
