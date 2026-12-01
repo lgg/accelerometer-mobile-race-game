@@ -32,3 +32,6 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 
 - [ ] Transient broker failure during initial host creation/join recovers before startup timeout; no retry after explicit rejection.
 - [ ] Simulate a silent link outage and visibility/network resume; movement stays disabled until fresh state arrives. Replay earlier state and reliable control after a newer volatile packet; no rollback or dropped terminal control.
+
+- [ ] Keep a reliable MQTT acknowledgement outstanding while newer messages continue: watchdog reconnects at the original deadline. New broker generation does not wait on abandoned crypto queue.
+- [ ] Offline for longer than the ordinary retry interval; reconnect after online without consuming retries while offline. Wrong-ID heartbeat cannot confirm registration.

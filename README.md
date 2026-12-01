@@ -77,3 +77,7 @@ Explicit Leave releases the slot immediately when the leave control is delivered
 Transient initial signaling/broker failures retry within a bounded 65-second startup window. Returning to the foreground or recovering network connectivity requires a fresh host state before movement is enabled. Host snapshots carry a monotonically increasing revision (protocol v3). Relay message types have independent duplicate/reordering guards so late reliable controls are not discarded by newer volatile messages. MQTT outgoing queues and pending QoS 1 messages are bounded. All devices must use v1.0.7 or later with protocol v3 in a new room.
 
 Foreground resynchronization uses a fresh random challenge echoed by the host. A queued snapshot alone cannot re-enable movement after resuming.
+
+## v1.0.8
+
+Explicit offline events stop channel retry budgets until the browser comes online, then establish a fresh channel. Registration heartbeats include the assigned player ID (protocol v4). Unconfirmed new lobby reservations are removed when the channel closes. The relay watchdog measures the age of the oldest unacknowledged reliable packet, and encryption/decryption queues are isolated by broker connection generation. Use fresh rooms and the same version on every device.
