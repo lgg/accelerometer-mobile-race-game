@@ -107,3 +107,12 @@ test('wrong player identity cannot confirm a new registration and abandoned lobb
   c.close();s.clock.advance(100);assert.equal(s.host.get('lanes').children.length,0);assert(s.host.get('start').disabled);
   peer.destroy();s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('ordinary WebRTC room uses lifecycle adapter and joins after transient initial signaling failure',async()=>{
+  const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);
+  transport.rules.failSignaling=1;host.go('host');host.get('compat').checked=false;await host.submit();clock.advance(10000);
+  const room=host.get('invite-code').value;assert(room.startsWith('mr-')&&!room.startsWith('mr-r-'));
+  const phone=await join({clock,transport,room});clock.advance(1000);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  transport.peers.at(-1).outage();clock.advance(7000);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  phone.go('home');host.go('home');clock.advance(10);assert.equal(clock.count,0);
+});

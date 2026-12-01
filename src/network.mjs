@@ -32,7 +32,7 @@ export function monitorConnection(conn,report){
 }
 
 export function createWebRtcPeer(Peer,id,options,{setTimer=(fn,ms)=>setTimeout(fn,ms),clearTimer=id=>clearTimeout(id)}={}){
-  const events=new Map();let inner=null,timer=null,attempt=0,connecting=false,disconnected=true,destroyed=false,opened=false;
+  const events=new Map();let inner=null,timer=null,attempt=0,connecting=true,disconnected=true,destroyed=false,opened=false;
   const peer={get connecting(){return connecting;},get disconnected(){return disconnected;},get destroyed(){return destroyed;},get id(){return inner?.id;},
     on(name,fn){if(!events.has(name))events.set(name,[]);events.get(name).push(fn);return peer;},
     connect(remote,opts){if(destroyed||connecting||disconnected||!opened||!inner?.open)return null;return inner.connect(remote,opts);},

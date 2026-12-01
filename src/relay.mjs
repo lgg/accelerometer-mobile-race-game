@@ -88,7 +88,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   peer.connect=(id)=>{if(host||id!==room||peer.disconnected||peer.destroyed||closing)return null;
     const c=newConnection("host",random());
     const open=()=>{if(c.closed||c.open)return;c.stage="awaiting host";c.openAttempts++;send("host",{kind:"open",from:endpoint,channel:c.channel,seq:0});if(!c.closed)c.emit("diagnostic");};c.openTimer=setInterval(open,1500);open();
-    return c;
+    return c.closed?null:c;
   };
   function armAckWatch(generation){ackClock.clearTimeout(ackTimer);ackTimer=null;if(!reliablePending.size||closing)return;const oldest=reliablePending.values().next().value;ackTimer=ackClock.setTimeout(()=>{if(generation===epoch&&reliablePending.size)brokerFailure?.("relay-ack-timeout");},Math.max(0,20000-(ackClock.now()-oldest)));}
   function invalidate(){

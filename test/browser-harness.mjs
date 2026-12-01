@@ -6,10 +6,10 @@ export function makeBrowser(source,html,modules,clock,transport,{mobile=false}={
   const get=id=>{if(!nodes.has(id))throw Error("Missing "+id);return nodes.get(id);};const buttons=["home","host","join","solo"].map(go=>Object.assign(element("BUTTON"),{dataset:{go}}));const brand=element("A"),meta=element("META");
   get("target").value="100";get("duration").value="60";get("bots").value="1";get("nickname").value=mobile?"Phone":"Desktop";get("network-mode").value="auto";
   const document={getElementById:get,documentElement:element("HTML"),querySelectorAll:()=>buttons,querySelector:s=>s===".brand"?brand:meta,createElement:element,visibilityState:"visible",addEventListener(n,fn){listeners.set(n,fn);},head:element("HEAD")};
-  const window={scrollTo(){},addEventListener(n,fn){listeners.set(n,fn);},removeEventListener(){},Peer:transport.Peer,mqtt:{connect(){}},qrcode:()=>({addData(){},make(){},getModuleCount(){return 21},isDark(){return false}}),RTCPeerConnection:function(){},isSecureContext:true};
+  const window={scrollTo(){},addEventListener(n,fn){listeners.set(n,fn);},removeEventListener(){},Peer:transport.DirectPeer,mqtt:{connect(){}},qrcode:()=>({addData(){},make(){},getModuleCount(){return 21},isDark(){return false}}),RTCPeerConnection:function(){},isSecureContext:true};
   const location={pathname:"/accelerometer-mobile-race-game/",origin:"https://example.test",search:"",hash:""};
   class InviteURL{constructor(path,origin){this.base=origin+path;this.params=[];this.searchParams={set:(k,v)=>this.params.push(k+"="+v)};}get href(){return this.base+"?"+this.params.join("&");}}
-  const globals={document,window,location,history:{replaceState(){}},localStorage:{getItem(){return null},setItem(){}},navigator:{userAgent:mobile?"Android":"Desktop"},performance:{now:()=>clock.time},crypto:transport.crypto,confirm:()=>true,setTimeout:clock.timeout,setInterval:clock.interval,clearTimeout:clock.clear,clearInterval:clock.clear,URL:InviteURL,URLSearchParams:class{get(){return null}},...modules,isMobileDevice:()=>mobile,createRelayPeer:transport.relay};
+  const globals={document,window,location,history:{replaceState(){}},localStorage:{getItem(){return null},setItem(){}},navigator:{userAgent:mobile?"Android":"Desktop"},performance:{now:()=>clock.time},crypto:transport.crypto,confirm:()=>true,setTimeout:clock.timeout,setInterval:clock.interval,clearTimeout:clock.clear,clearInterval:clock.clear,URL:InviteURL,URLSearchParams:class{get(){return null}},...modules,isMobileDevice:()=>mobile,createRelayPeer:transport.relay,createWebRtcPeer:(Peer,id,opts)=>modules.createWebRtcPeer(Peer,id,opts,{setTimer:clock.timeout,clearTimer:clock.clear})};
   new Function(...Object.keys(globals),source.replace(/^import .*;\n/gm,""))(...Object.values(globals));
   return {get,go:mode=>buttons.find(b=>b.dataset.go===mode).onclick(),submit:()=>get("settings").onsubmit({preventDefault(){}}),listeners,document};
 }
@@ -35,5 +35,6 @@ export function fakeTransport(clock){
     flushAndDestroy(){clock.timeout(()=>this.destroy(),5);}
     destroy(){this.destroyed=true;this.disconnected=true;if(this.host)rooms.delete(this.id);for(const c of this.conns)c.close();}
   }
-  return {crypto,peers,pairs,rules,Peer,relay:({room,host})=>new Peer(room,host)};
+  class DirectPeer extends Peer{constructor(id){super(id||"client-"+peers.length,Boolean(id));}get open(){return !this.disconnected&&!this.destroyed;}}
+  return {crypto,peers,pairs,rules,Peer,DirectPeer,relay:({room,host})=>new Peer(room,host)};
 }
