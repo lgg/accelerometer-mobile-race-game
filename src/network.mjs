@@ -1,5 +1,5 @@
 export const CONNECT_TIMEOUT=45000, REGISTER_TIMEOUT=10000, MAX_ATTEMPTS=3;
-export const RECONNECT_GRACE=30000, HEARTBEAT_INTERVAL=2000, HOST_STALE=25000, CLIENT_STALE=18000;
+export const RECONNECT_GRACE=60000, HEARTBEAT_INTERVAL=2000, HOST_STALE=25000, CLIENT_STALE=18000;
 export function registrationState(message,playerId=null){
   if(!message||!["welcome","state"].includes(message.type)||typeof message.id!=="string"||! /^[a-f0-9]{32}$/.test(message.id)||(playerId!==null&&message.id!==playerId)||!Array.isArray(message.state?.players))return null;
   const player=message.state.players.find(p=>p?.id===message.id&&!p.bot);return player?{id:message.id,confirmed:player.connected===true}:null;

@@ -91,6 +91,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
     client.on("close",()=>failed("relay-closed"));
     client.on("error",()=>failed("relay-network"));
   }
+  Object.defineProperty(peer,"connecting",{get:()=>connecting});
   peer.reconnect=()=>openBroker();
   peer.destroy=()=>{if(peer.destroyed)return;peer.destroyed=true;const old=client;client=null;invalidate();try{old?.end(true);}catch{}};
   Promise.resolve().then(async()=>{

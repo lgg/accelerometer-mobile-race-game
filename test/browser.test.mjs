@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRace} from '../src/engine.mjs';
+import {motionFilter} from '../src/motion.mjs';
+import * as protocol from '../src/protocol.mjs';
+import * as network from '../src/network.mjs';
+import {makeBrowser,fakeClock,fakeTransport} from './browser-harness.mjs';
+const source=readFileSync(new URL('../src/app.mjs',import.meta.url),'utf8');
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const modules={createRace,motionFilter,...protocol,...network};
+async function setup(){const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);host.go('host');await host.submit();clock.advance(10);const room=host.get('invite-code').value;assert(room.startsWith('mr-r-'));return {clock,transport,host,room};}
+async function join({clock,transport,room},mobile=true){const b=makeBrowser(source,html,modules,clock,transport,{mobile});b.go('join');b.get('room-code').value=room;await b.submit();clock.advance(50);return b;}
+test('host waits for round-trip registration, mobile remains motion-only, two players join',async()=>{
+  const s=await setup();s.transport.rules.drop=(side,m)=>side==='phone'&&m.type==='heartbeat';
+  const phone=await join(s);assert(s.host.get('start').disabled);assert(phone.get('boost').hidden);assert(phone.get('connection-status').textContent.includes('confirming'));
+  s.transport.rules.drop=()=>false;s.clock.advance(2200);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(!s.host.get('start').disabled);
+  const desktop=await join(s,false);assert.equal(desktop.get('connection-status').textContent,'Connected to host');assert(!desktop.get('boost').hidden);
+  assert(s.host.get('race-status').textContent.includes('2 players'));
+  phone.go('home');desktop.go('home');s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+});
+test('lost welcome and temporary broker outage preserve player score and allow reconnect',async()=>{
+  const s=await setup();let lost=true;s.transport.rules.drop=(side,m)=>{if(side==='host'&&m.type==='welcome'&&lost){lost=false;return true;}return false;};
+  const phone=await join(s,false);s.clock.advance(2200);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  s.host.get('start').onclick();s.clock.advance(3500);assert(!phone.get('boost').disabled);phone.get('boost').onclick();s.clock.advance(300);
+  const lane=()=>s.host.get('lanes').children[0].children[0].children[1].textContent;
+  assert.equal(lane(),'2 / 100');s.transport.peers[1].outage();s.clock.advance(6000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert.equal(lane(),'2 / 100');assert(!phone.get('boost').disabled);phone.get('boost').onclick();s.clock.advance(300);assert.equal(lane(),'4 / 100');
+  phone.go('home');s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+});
+test('host disconnect and duplicate retry preserve one slot; stale lobby reservations expire',async()=>{
+  const s=await setup();const phone=await join(s);s.clock.advance(1200);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  s.transport.peers[0].outage();s.clock.advance(7000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('1 player ready'));
+  phone.go('home');s.clock.advance(65000);assert.equal(s.host.get('lanes').children.length,0);assert(s.host.get('start').disabled);s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+});
+test('missing host stops after bounded attempts and leaving clears pending timers',async()=>{
+  const s=await setup();s.host.go('home');const phone=await join(s);s.clock.advance(200000);assert(phone.get('connection-status').textContent.includes('retry limit'));phone.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+});
+test('late hello from previous attempt does not replace active connection',async()=>{
+  const s=await setup();const sent=[];s.transport.rules.drop=(side,m)=>{if(side==='phone'&&m.type==='hello')sent.push(m);return false;};
+  const phone=await join(s);s.transport.peers[1].outage();s.clock.advance(7000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(sent.length>=2);
+  const peer=s.transport.peers[1],rogue=peer.connect(s.room);let reject;rogue.on('open',()=>rogue.send(sent[0]));rogue.on('data',m=>{if(m.type==='reject')reject=m.reason;});s.clock.advance(100);assert(reject.includes('Outdated'));assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('1 player ready'));
+  phone.go('home');s.host.go('home');s.clock.advance(1);assert.equal(s.clock.count,0);
+});
