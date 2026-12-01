@@ -19,17 +19,17 @@ export function fakeClock(){
   return {get time(){return time;},get count(){return tasks.size;},timeout:(fn,delay)=>timer(fn,delay,false),interval:(fn,delay)=>timer(fn,delay,true),clear:id=>tasks.delete(id),advance(ms){const end=time+ms;while(true){const next=[...tasks].filter(([,v])=>v.at<=end).sort((a,b)=>a[1].at-b[1].at||a[0]-b[0])[0];if(!next)break;const [id,t]=next;time=t.at;if(t.delay)t.at+=t.delay;else tasks.delete(id);t.fn();}time=end;}};
 }
 export function fakeTransport(clock){
-  let seed=0;const rooms=new Map(),peers=[],pairs=[];const rules={drop:()=>false};
+  let seed=0;const rooms=new Map(),peers=[],pairs=[];const rules={drop:()=>false,delay:()=>1,failSignaling:0};
   const crypto={getRandomValues(a){for(let i=0;i<a.length;i++)a[i]=(seed+i)%256;seed++;return a;}};
   class Emitter{constructor(){this.handlers={}}on(n,fn){(this.handlers[n]||=[]).push(fn)}emit(n,...args){for(const f of this.handlers[n]||[])f(...args)}}
   class Conn extends Emitter{
     constructor(side){super();this.open=false;this.closed=false;this.side=side;this.transport="relay";this.stage="created";}
-    send(data){if(!this.open||rules.drop(this.side,data))return;const other=this.other;clock.timeout(()=>{if(other.open)other.emit("data",data);},1);}
+    send(data){if(!this.open||rules.drop(this.side,data))return;const other=this.other;clock.timeout(()=>{if(other.open)other.emit("data",data);},rules.delay(this.side,data));}
     close(){if(this.closed)return;this.closed=true;this.open=false;clock.clear(this.retry);this.emit("close");if(!this.other.closed){this.other.closed=true;this.other.open=false;clock.clear(this.other.retry);this.other.emit("close");}}
   }
   class Peer extends Emitter{
     constructor(id,host=false){super();this.id=id;this.host=host;this.destroyed=false;this.disconnected=true;this.conns=[];peers.push(this);clock.timeout(()=>this.reconnect(),1);}
-    reconnect(){if(this.destroyed||!this.disconnected)return;this.disconnected=false;if(this.host)rooms.set(this.id,this);this.emit("open",this.id);}
+    reconnect(){if(this.destroyed||!this.disconnected)return;if(rules.failSignaling>0){rules.failSignaling--;this.emit("error",{type:"relay-network"});this.emit("disconnected");return;}this.disconnected=false;if(this.host)rooms.set(this.id,this);this.emit("open",this.id);}
     connect(id){const c=new Conn("phone"),h=new Conn("host");c.other=h;h.other=c;this.conns.push(c);pairs.push({c,h,peer:this});const tryOpen=()=>{if(c.closed||this.destroyed||this.disconnected)return;const remote=rooms.get(id);if(!remote||remote.destroyed||remote.disconnected){c.retry=clock.timeout(tryOpen,1500);return;}remote.conns.push(h);remote.emit("connection",h);if(h.closed)return;h.open=true;h.emit("open");c.open=true;c.emit("open");};c.retry=clock.timeout(tryOpen,1);return c;}
     outage(){this.disconnected=true;if(this.host)rooms.delete(this.id);for(const c of this.conns)c.close();this.emit("disconnected");}
     flushAndDestroy(){clock.timeout(()=>this.destroy(),5);}

@@ -75,3 +75,5 @@ Explicit Leave releases the slot immediately when the leave control is delivered
 ## v1.0.7
 
 Transient initial signaling/broker failures retry within a bounded 65-second startup window. Returning to the foreground or recovering network connectivity requires a fresh host state before movement is enabled. Host snapshots carry a monotonically increasing revision (protocol v3). Relay message types have independent duplicate/reordering guards so late reliable controls are not discarded by newer volatile messages. MQTT outgoing queues and pending QoS 1 messages are bounded. All devices must use v1.0.7 or later with protocol v3 in a new room.
+
+Foreground resynchronization uses a fresh random challenge echoed by the host. A queued snapshot alone cannot re-enable movement after resuming.

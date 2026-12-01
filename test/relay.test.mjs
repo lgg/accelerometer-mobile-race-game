@@ -102,3 +102,13 @@ test('graceful exit flushes encrypted leave before shutting down broker connecti
     c.send({type:'leave'});phone.flushAndDestroy();await wait(()=>phone.destroyed&&received);assert(!c.open);assert.equal(clients.filter(c=>c.connected).length,1);
   }finally{host.destroy();phone.destroy();}
 });
+
+import {acceptRelayPacket} from '../src/relay.mjs';
+test('reordered reliable controls survive newer volatile data; duplicates do not',()=>{
+  const c={received:new Map()};const packet=(type,seq)=>({kind:'data',seq,data:{type}});
+  assert(acceptRelayPacket(c,packet('state',20)));assert(acceptRelayPacket(c,packet('welcome',10)));assert(!acceptRelayPacket(c,packet('welcome',10)));
+  assert(!acceptRelayPacket(c,packet('state',19)));assert(acceptRelayPacket(c,packet('heartbeat',30)));assert(acceptRelayPacket(c,packet('leave',25)));
+  assert(acceptRelayPacket(c,{kind:'close',seq:24}));assert(!acceptRelayPacket(c,{kind:'close',seq:24}));
+  assert(acceptRelayPacket(c,{kind:'data',seq:18,data:{type:'state',sync:'challenge'}}));
+  assert(!acceptRelayPacket(c,{kind:'unknown',seq:99}));assert(!acceptRelayPacket(c,packet('move',0)));
+});

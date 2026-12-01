@@ -47,3 +47,45 @@ test('explicit leave immediately frees capacity and closed host does not trigger
   phone.go('home');s.clock.advance(20);assert(s.host.get('race-status').textContent.includes('1 player ready'));assert.equal(s.host.get('lanes').children.length,1);
   s.host.go('home');s.clock.advance(20);assert(other.get('connection-status').textContent.includes('Host closed'));const count=s.transport.pairs.length;s.clock.advance(180000);assert.equal(s.transport.pairs.length,count);other.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('initial broker failures retry both room creation and joining',async()=>{
+  const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);
+  transport.rules.failSignaling=2;host.go('host');await host.submit();clock.advance(1000);
+  assert(!host.get('setup').hidden);assert(host.get('submit').disabled);clock.advance(15000);
+  assert(!host.get('game').hidden);const room=host.get('invite-code').value;assert(room.startsWith('mr-r-'));
+  transport.rules.failSignaling=2;const phone=await join({clock,transport,room});clock.advance(15000);
+  assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  phone.go('home');host.go('home');clock.advance(10);assert.equal(clock.count,0);
+});
+test('silent packet loss and foreground resume cannot score until fresh challenge reply',async()=>{
+  const s=await setup();const phone=await join(s,false);s.host.get('start').onclick();s.clock.advance(3500);
+  assert(!phone.get('boost').disabled,'initial race is active');
+  phone.document.visibilityState='hidden';phone.listeners.get('visibilitychange')();assert(phone.get('boost').disabled,'hidden');
+  s.transport.rules.drop=(side,m)=>side==='host'&&m.type==='state'&&typeof m.sync==='string';
+  phone.document.visibilityState='visible';phone.listeners.get('visibilitychange')();s.clock.advance(2000);
+  assert(phone.get('boost').disabled,'blocked until challenge response');assert(phone.get('connection-status').textContent.includes('Checking'),'checking status');
+  s.transport.rules.drop=()=>false;s.clock.advance(2500);assert(!phone.get('boost').disabled,'fresh reply enables movement');assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  s.transport.rules.drop=()=>true;s.clock.advance(22000);assert(phone.get('boost').disabled,'silent outage disables movement');assert(phone.get('connection-status').textContent!=='Connected to host','not connected during outage');
+  s.transport.rules.drop=()=>false;s.clock.advance(5000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(!phone.get('boost').disabled,'recovered scoring');
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('online event revalidates the host and never enables movement while offline',async()=>{
+  const s=await setup();const phone=await join(s,false);s.host.get('start').onclick();s.clock.advance(3500);
+  phone.listeners.get('offline')();s.clock.advance(1000);assert(phone.get('boost').disabled);assert(phone.get('connection-status').textContent.includes('offline'));
+  phone.listeners.get('online')();assert(phone.get('boost').disabled);s.clock.advance(100);assert(!phone.get('boost').disabled);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('old state and welcome cannot roll score or liveness backwards',async()=>{
+  const s=await setup();const captured=[];s.transport.rules.drop=(side,m)=>{if(side==='host'&&(m.type==='state'||m.type==='welcome'))captured.push(m);return false;};
+  const phone=await join(s,false);s.host.get('start').onclick();s.clock.advance(3500);phone.get('boost').onclick();s.clock.advance(300);const lane=()=>phone.get('lanes').children[0].children[0].children[1].textContent;
+  assert.equal(lane(),'2 / 100');const old=captured.find(m=>m.state.phase==='running'&&m.state.players[0].score===0);
+  s.transport.pairs[0].c.emit('data',old);assert.equal(lane(),'2 / 100');
+  s.transport.pairs[0].c.emit('data',captured[0]);assert.equal(lane(),'2 / 100');
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('capacity rejection is terminal even when the network service disconnects later',async()=>{
+  const s=await setup(),phones=[];for(let i=0;i<5;i++)phones.push(await join(s));
+  assert(s.host.get('race-status').textContent.includes('4 players'));assert(phones[4].get('connection-status').textContent.includes('Room is full'));
+  const count=s.transport.pairs.length;s.transport.peers[5].outage();s.clock.advance(200000);assert.equal(s.transport.pairs.length,count);assert(phones[4].get('connection-status').textContent.includes('Room is full'));
+  phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});

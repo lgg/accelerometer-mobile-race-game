@@ -6,7 +6,7 @@ const dataStreams=new Set(["hello","welcome","reject","leave","room-closed","sta
 export function acceptRelayPacket(connection,packet){
   if(!Number.isSafeInteger(packet?.seq)||packet.seq<1)return false;
   if(packet.kind!=="data"&&packet.kind!=="close")return false;
-  const stream=packet.kind==="close"?"close":dataStreams.has(packet.data?.type)?packet.data.type:"data";
+  const stream=packet.kind==="close"?"close":packet.data?.type==="state"&&typeof packet.data.sync==="string"?"sync":dataStreams.has(packet.data?.type)?packet.data.type:"data";
   const previous=connection.received.get(stream)||0;
   if(packet.seq<=previous)return false;
   connection.received.set(stream,packet.seq);return true;
