@@ -2,8 +2,8 @@ const phases=new Set(["lobby","countdown","running","finished"]),colors=new Set(
 export function parseInvite(input){
   if(typeof input!=="string")return "";
   let value=input.trim();
-  if(/^https?:\/\//i.test(value)){const query=value.split("#")[0].split("?")[1]||"";const match=query.match(/(?:^|&)room=(mr-[a-f0-9]{32})(?:&|$)/i);value=match?.[1]||"";}
-  value=value.toLowerCase();return /^mr-[a-f0-9]{32}$/.test(value)?value:"";
+  if(/^https?:\/\//i.test(value)){const query=value.split("#")[0].split("?")[1]||"";const match=query.match(/(?:^|&)room=(mr-(?:r-)?[a-f0-9]{32})(?:&|$)/i);value=match?.[1]||"";}
+  value=value.toLowerCase();return /^mr-(?:r-)?[a-f0-9]{32}$/.test(value)?value:"";
 }
 export function validateState(state){
   if(!state||!phases.has(state.phase)||!Number.isSafeInteger(state.round)||state.round<0||![60,100,150].includes(state.target)||![30,45,60].includes(state.seconds)||!Number.isFinite(state.remaining)||state.remaining<0||state.remaining>(state.phase==="countdown"?3000:state.phase==="running"?state.seconds*1000:0)||!Array.isArray(state.players)||state.players.length>4)return false;

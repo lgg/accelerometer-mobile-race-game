@@ -1,11 +1,11 @@
 {
   "name": "accelerometer-mobile-race-game",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/app.mjs && node --check src/engine.mjs && node --check src/motion.mjs && node --check src/protocol.mjs && node --check src/network.mjs",
+    "check": "node --check src/app.mjs && node --check src/engine.mjs && node --check src/motion.mjs && node --check src/protocol.mjs && node --check src/network.mjs && node --check src/relay.mjs",
     "serve": "python3 -m http.server 8000"
   },
   "engines": {

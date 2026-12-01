@@ -2,11 +2,12 @@ import {createRace} from './engine.mjs';
 import {motionFilter} from './motion.mjs';
 import {validateState, parseInvite, acceptState} from './protocol.mjs';
 import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, iceConfig, readTurn, monitorConnection} from './network.mjs';
+import {createRelayPeer} from './relay.mjs';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
   const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
-  const validRoom=s=>/^mr-[a-f0-9]{32}$/.test(s);
+  const validRoom=s=>/^mr-(?:r-)?[a-f0-9]{32}$/.test(s);
   const validToken=s=>typeof s==="string"&&/^[a-f0-9]{32}$/.test(s);
   const libraries=new Map();
   function loadScript(name,url,check){
@@ -22,6 +23,7 @@ function boot(){
     libraries.set(name,promise);return promise;
   }
   const loadPeer=()=>loadScript("PeerJS","https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js",()=>typeof window.Peer==="function");
+  const loadRelay=()=>loadScript("MQTT relay library","https://cdn.jsdelivr.net/npm/mqtt@5.15.1/dist/mqtt.min.js",()=>typeof window.mqtt?.connect==="function");
   const loadQR=()=>loadScript("QR library","https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js",()=>typeof window.qrcode==="function");
   let session=null,mode="home",generation=0,theme="dark",audio=null;
   try{theme=localStorage.getItem("motionrace-theme")==="light"?"light":"dark";}catch{}
@@ -54,7 +56,7 @@ function boot(){
     $("setup-title").textContent={host:"Host a game",join:"Join a game",solo:"Solo race"}[next];
     $("setup-desc").textContent={host:"Open this screen on a computer or TV, then invite friends.",join:"Enter the room code from the host screen.",solo:"Race against bots using motion, touch or your keyboard."}[next];
     $("room-fields").hidden=next!=="join";$("race-fields").hidden=next==="join";$("bot-field").hidden=next!=="solo";
-    $("network-options").hidden=next==="solo";$("room-code").required=next==="join";$("room-code").value=room;$("submit").disabled=false;
+    $("network-options").hidden=next==="solo";$("compat-field").hidden=next!=="host";$("compat").checked=false;$("room-code").required=next==="join";$("room-code").value=room;$("submit").disabled=false;
     $("submit").textContent={host:"Create room",join:"Connect",solo:"Play solo"}[next];status("");show("setup");
   }
   document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
@@ -244,13 +246,13 @@ function boot(){
     if(!active(s))return;stopSession();show("setup");$("submit").disabled=false;status(msg);
   }
   function host(s,opts){
-    const room="mr-"+randomId();s.room=room;const peer=s.peer=new window.Peer(room,{debug:1,config:iceConfig(s.networkMode,s.turn)});
-    s.connectTimeout=setTimeout(()=>failSetup(s,"Could not create room. Check the signaling service and try again."),18000);
+    const room=(s.compat?"mr-r-":"mr-")+randomId();s.room=room;const peer=s.peer=s.compat?createRelayPeer({room,host:true,mqtt:window.mqtt}):new window.Peer(room,{debug:1,config:iceConfig(s.networkMode,s.turn)});
+    s.connectTimeout=setTimeout(()=>failSetup(s,"Could not create room. Check the network service and try again."),18000);
     peer.on("connection",c=>{if(s.race)hostConnection(s,c);else c.close();});
     peer.on("open",()=>{
       if(!active(s))return;
       if(!s.race){clearTimeout(s.connectTimeout);initLocal(s,createRace(opts));qrInvite(s,room);s.watchdog=setInterval(()=>{if(!active(s)||document.visibilityState!=="visible")return;const t=now();for(const rec of s.members.values())if(t-rec.lastSeen>30000)rec.terminate();},3000);}
-      $("network-status").textContent="Room online · direct WebRTC connection when possible.";
+      $("network-status").textContent=s.compat?"Room online · encrypted experimental WebSocket relay.":"Room online · direct WebRTC connection when possible.";
     });
     peer.on("disconnected",()=>{if(!active(s))return;if(s.race)$("network-status").textContent="Signaling disconnected. Existing players may still be connected; retrying…";retrySignal(s);});
     peer.on("error",error=>{
@@ -262,7 +264,7 @@ function boot(){
     });
   }
   function join(s,room,name){
-    s.room=room;s.token=randomId();s.name=name;s.attempt=0;s.exhausted=false;s.peer=new window.Peer(undefined,{debug:1,config:iceConfig(s.networkMode,s.turn)});
+    s.room=room;s.token=randomId();s.name=name;s.attempt=0;s.exhausted=false;s.peer=s.compat?createRelayPeer({room,host:false,mqtt:window.mqtt}):new window.Peer(undefined,{debug:1,config:iceConfig(s.networkMode,s.turn)});
     openGame(s);$("connection-status").textContent="Connecting to host…";
     function connect(){
       if(!active(s)||s.peer.destroyed||s.peer.disconnected||s.conn||s.rejected||s.exhausted)return;
@@ -276,11 +278,11 @@ function boot(){
         try{c.close();}catch{}
         $("boost").disabled=true;$("controller-title").textContent="Connection lost";$("connection-status").textContent=reason;$("join-diagnostics").textContent=diagnostic();
         if(s.rejected)return;
-        s.attempt++;if(s.attempt>=MAX_ATTEMPTS){s.exhausted=true;$("connection-status").textContent="Unable to establish a connection after "+MAX_ATTEMPTS+" attempts. Check diagnostics, then leave and try again with a different network mode or TURN server.";return;}
+        s.attempt++;if(s.attempt>=MAX_ATTEMPTS){s.exhausted=true;$("connection-status").textContent="Unable to establish a connection after "+MAX_ATTEMPTS+" attempts. Check diagnostics. Create a fresh compatibility room on the host if WebRTC keeps failing.";return;}
         s.retry=setTimeout(connect,Math.min(8000,1000*2**(s.attempt-1)));
       }
-      function opened(){if(!current()||s.helloSent===c)return;s.helloSent=c;clearTimeout(s.connectTimeout);$("connection-status").textContent="Data channel open · registering…";s.connectTimeout=setTimeout(()=>lost("Registration timed out. Retrying…"),REGISTER_TIMEOUT);safeSend(c,{type:"hello",token:s.token,name});}
-      s.connectTimeout=setTimeout(()=>lost("WebRTC channel timed out. Retrying…"),CONNECT_TIMEOUT);
+      function opened(){if(!current()||s.helloSent===c)return;s.helloSent=c;clearTimeout(s.connectTimeout);$("connection-status").textContent=(s.compat?"Relay channel":"Data channel")+" open · registering…";s.connectTimeout=setTimeout(()=>lost("Registration timed out. Retrying…"),REGISTER_TIMEOUT);safeSend(c,{type:"hello",token:s.token,name});}
+      s.connectTimeout=setTimeout(()=>lost((s.compat?"Relay":"WebRTC")+" channel timed out. Retrying…"),CONNECT_TIMEOUT);
       c.on("open",opened);if(c.open)opened();
       c.on("data",msg=>{
         if(!current()||!msg||typeof msg!=="object")return;
@@ -309,13 +311,13 @@ function boot(){
     event.preventDefault();if(session)return;audioUnlock();const selected=mode,room=parseInvite($("room-code").value),name=$("nickname").value.trim().slice(0,24)||"Racer";
     if(selected==="join"&&!validRoom(room)){status("Enter the full room code from the host screen.");return;}
     const opts={target:Number($("target").value),seconds:Number($("duration").value)};
-    let turn=null;try{if(selected!=="solo")turn=readTurn($("turn-url").value,$("turn-user").value,$("turn-password").value);}catch(error){status(error.message);return;}
-    const s=session=makeSession(selected),g=++generation;s.networkMode=$("network-mode").value||"auto";s.turn=turn;if(s.networkMode==="relay"&&!turn){stopSession();status("Relay-only mode requires your own TURN server credentials.");return;}$("submit").disabled=true;
+    let turn=null;try{if(selected!=="solo"&&!(selected==="host"&&$("compat").checked)&&!(selected==="join"&&room.startsWith("mr-r-")))turn=readTurn($("turn-url").value,$("turn-user").value,$("turn-password").value);}catch(error){status(error.message);return;}
+    const s=session=makeSession(selected),g=++generation;s.compat=selected==="host"?$("compat").checked:selected==="join"&&room.startsWith("mr-r-");s.networkMode=$("network-mode").value||"auto";s.turn=turn;if(!s.compat&&selected!=="solo"&&s.networkMode==="relay"&&!turn){stopSession();status("Relay-only mode requires your own TURN server credentials.");return;}$("submit").disabled=true;
     try{
       if(selected==="solo"){solo(s,opts);return;}
-      status("Connecting to the signaling service…");await loadPeer();
+      status(s.compat?"Connecting to the experimental relay…":"Connecting to the signaling service…");if(s.compat)await loadRelay();else await loadPeer();
       if(!active(s)||g!==generation)return;
-      if(!window.RTCPeerConnection)throw Error("WebRTC is not supported in this browser.");
+      if(!s.compat&&!window.RTCPeerConnection)throw Error("WebRTC is not supported in this browser. Try a compatibility room.");
       if(selected==="host")host(s,opts);else join(s,room,name);
     }catch(error){failSetup(s,error.message||"Unable to start");}
   };

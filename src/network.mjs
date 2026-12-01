@@ -12,6 +12,7 @@ export function readTurn(url,username,credential){
   return {urls:url,username,credential};
 }
 export function monitorConnection(conn,report){
+  if(conn.transport==="relay"){const status=()=>conn.open?"Encrypted WebSocket relay · channel open":"Encrypted WebSocket relay · awaiting host";report(status());conn.on("open",()=>report(status()));return status;}
   const pc=conn.peerConnection;if(!pc)return ()=>"Peer connection not created yet";
   const types=new Set();let error="",closed=false;
   const snapshot=()=>["ICE "+(pc.iceConnectionState||"unknown"),"gathering "+(pc.iceGatheringState||"unknown"),"signaling "+(pc.signalingState||"unknown"),"channel "+(conn.dataChannel?.readyState||"pending"),"candidates "+([...types].join(", ")||"none"),error].filter(Boolean).join(" · ");
