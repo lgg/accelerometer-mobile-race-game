@@ -200,3 +200,27 @@ test('maximum-size encrypted room snapshot stays within relay packet limit',asyn
   const packet={kind:'data',from:'host',channel:'f'.repeat(32),seq:100,data:{type:'state',id:state.players[0].id,state,revision:100,sync:null}};
   const topic=cipher.topic+'/client',payload=await cipher.seal(packet,topic);assert(payload.length<24000);assert.deepEqual(await cipher.open(payload,topic),packet);
 });
+
+test('sixteen concurrent relay channels exchange race traffic and reconnect without disturbing others',async()=>{
+  const mqtt=directoryBroker(),room='mr-r-'+'f'.repeat(32),host=createRelayPeer({room,host:true,mqtt,webcrypto});
+  const peers=Array.from({length:16},()=>createRelayPeer({room,host:false,mqtt,webcrypto}));
+  const channels=new Map(),received=new Map();let moves=0;
+  host.on('connection',c=>{channels.set(c.peer,c);c.on('data',msg=>{if(msg.type==='move')moves++;});c.on('close',()=>channels.delete(c.peer));});
+  try{
+    await waitDirectory(()=>!host.disconnected&&peers.every(p=>!p.disconnected));
+    const conns=peers.map(p=>{const c=p.connect(room);c.on('data',m=>{if(m.type==='state')received.set(p.id,m.revision);});return c;});
+    await waitDirectory(()=>conns.every(c=>c.open)&&channels.size===16);
+    const state={players:Array.from({length:16},(_,i)=>({id:i.toString(16).padStart(32,'0'),name:'Racer '+i,score:10}))};
+    for(let revision=1;revision<=5;revision++){
+      for(const c of channels.values())assert(c.send({type:'state',revision,state}));
+      for(const c of conns)assert(c.send({type:'move',round:1,points:2}));
+      await waitDirectory(()=>moves===revision*16&&received.size===16&&[...received.values()].every(v=>v===revision));
+    }
+    const previous=conns[0];previous.close();await waitDirectory(()=>channels.size===15);
+    const replacement=peers[0].connect(room);replacement.on('data',m=>{if(m.type==='state')received.set(peers[0].id,m.revision);});
+    await waitDirectory(()=>replacement.open&&channels.size===16);assert(conns.slice(1).every(c=>c.open));
+    for(const c of channels.values())assert(c.send({type:'state',revision:6,state}));
+    await waitDirectory(()=>[...received.values()].every(v=>v===6));
+  }finally{for(const peer of peers)peer.destroy();host.destroy();}
+  assert(mqtt.clients.every(c=>!c.connected));
+});
