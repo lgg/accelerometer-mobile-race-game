@@ -74,7 +74,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
     const key=msg.from+":"+msg.channel;let c=connections.get(key);
     if(closing)return;
     if(host&&msg.kind==="open"&&msg.seq===0){
-      if(retired.has(key))return;
+      if(retired.has(key)){send(msg.from,{kind:"close",from:endpoint,channel:msg.channel,seq:1});return;}
       if(!c){if(connections.size>=12)return;c=newConnection(msg.from,msg.channel);peer.emit("connection",c);if(c.closed)return;c.activate();}
       send(msg.from,{kind:"accept",from:endpoint,channel:msg.channel,seq:0});return;
     }
@@ -87,7 +87,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   }
   peer.connect=(id)=>{if(host||id!==room||peer.disconnected||peer.destroyed||closing)return null;
     const c=newConnection("host",random());
-    const open=()=>{if(c.closed||c.open)return;c.stage="awaiting host";c.openAttempts++;send("host",{kind:"open",from:endpoint,channel:c.channel,seq:0});c.emit("diagnostic");};open();c.openTimer=setInterval(open,1500);
+    const open=()=>{if(c.closed||c.open)return;c.stage="awaiting host";c.openAttempts++;send("host",{kind:"open",from:endpoint,channel:c.channel,seq:0});if(!c.closed)c.emit("diagnostic");};c.openTimer=setInterval(open,1500);open();
     return c;
   };
   function armAckWatch(generation){ackClock.clearTimeout(ackTimer);ackTimer=null;if(!reliablePending.size||closing)return;const oldest=reliablePending.values().next().value;ackTimer=ackClock.setTimeout(()=>{if(generation===epoch&&reliablePending.size)brokerFailure?.("relay-ack-timeout");},Math.max(0,20000-(ackClock.now()-oldest)));}

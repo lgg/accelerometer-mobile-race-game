@@ -30,3 +30,35 @@ export function monitorConnection(conn,report){
   conn.on("open",update);conn.on("close",()=>{closed=true;for(const [name,fn] of handlers)pc.removeEventListener(name,fn);});update();
   return snapshot;
 }
+
+export function createWebRtcPeer(Peer,id,options,{setTimer=(fn,ms)=>setTimeout(fn,ms),clearTimer=id=>clearTimeout(id)}={}){
+  const events=new Map();let inner=null,timer=null,attempt=0,connecting=false,disconnected=true,destroyed=false,opened=false;
+  const peer={get connecting(){return connecting;},get disconnected(){return disconnected;},get destroyed(){return destroyed;},get id(){return inner?.id;},
+    on(name,fn){if(!events.has(name))events.set(name,[]);events.get(name).push(fn);return peer;},
+    connect(remote,opts){if(destroyed||connecting||disconnected||!opened||!inner?.open)return null;return inner.connect(remote,opts);},
+    reconnect(){if(!destroyed&&!connecting&&disconnected)start();},
+    destroy(){if(destroyed)return;destroyed=true;connecting=false;disconnected=true;clearTimer(timer);timer=null;const old=inner;inner=null;try{old?.destroy();}catch{}}
+  };
+  function emit(name,...args){for(const fn of events.get(name)||[])fn(...args);}
+  function start(){
+    if(destroyed)return;
+    const generation=++attempt;connecting=true;disconnected=true;opened=false;
+    const current=()=>!destroyed&&generation===attempt;
+    const fail=reason=>{if(!current()||!connecting)return;connecting=false;disconnected=true;opened=false;clearTimer(timer);timer=null;const old=inner;inner=null;try{old?.destroy();}catch{}emit("error",{type:reason});emit("disconnected");};
+    clearTimer(timer);timer=setTimer(()=>fail("signaling-open-timeout"),15000);
+    if(inner&&!inner.destroyed&&inner.disconnected){
+      try{inner.reconnect();return;}catch{const old=inner;inner=null;try{old.destroy();}catch{}}
+    }
+    const previous=inner;inner=null;try{previous?.destroy();}catch{}
+    let candidate;try{candidate=new Peer(id,options);}catch{fail("signaling-create");return;}inner=candidate;
+    const valid=()=>!destroyed&&inner===candidate;
+    candidate.on("open",value=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=false;opened=true;emit("open",value);});
+    candidate.on("connection",c=>{if(valid()&&opened&&!disconnected)emit("connection",c);else try{c.close();}catch{}});
+    candidate.on("disconnected",()=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=true;opened=false;emit("disconnected");});
+    candidate.on("close",()=>{if(!valid())return;inner=null;clearTimer(timer);timer=null;const notify=!disconnected||connecting;connecting=false;disconnected=true;opened=false;if(notify)emit("disconnected");});
+    candidate.on("error",error=>{if(!valid())return;const type=error?.type||"signaling-error";if(["invalid-id","invalid-key","browser-incompatible","unavailable-id"].includes(type)){peer.destroy();emit("error",{type});return;}emit("error",{type});});
+  }
+  // Start after application handlers are attached, including synchronous constructor failure.
+  timer=setTimer(()=>{timer=null;start();},0);
+  return peer;
+}

@@ -35,3 +35,6 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 
 - [ ] Keep a reliable MQTT acknowledgement outstanding while newer messages continue: watchdog reconnects at the original deadline. New broker generation does not wait on abandoned crypto queue.
 - [ ] Offline for longer than the ordinary retry interval; reconnect after online without consuming retries while offline. Wrong-ID heartbeat cannot confirm registration.
+
+- [ ] PeerJS initial failure emits error before destroy/disconnected; a later attempt creates a fresh peer. Reconnection clears disconnected before open, but application waits for open. A hung signaling attempt expires; stale peer events are ignored.
+- [ ] Relay rejects late retries of retired channels; synchronous send failure during handshake does not leak timers.
