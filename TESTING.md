@@ -20,3 +20,6 @@ Additional regression cases: paste a full invitation link; leave during countdow
 Connection regressions: delay ICE establishment past 8 and 12 seconds; allow registration only after DataChannel open; verify three attempts then stop; test automatic/direct/custom TURN modes and inspect redacted diagnostics.
 
 Compatibility mode: create a fresh relay room, join from the QR code, test separate networks, movement, rematch, invalid invite, broker outage and return to normal WebRTC. Verify encrypted payloads and no retained MQTT messages.
+
+- [ ] Android and iPhone join the same compatibility room; drop the first open/accept/welcome packet, verify registration retry and no duplicate player; simulate broker disconnect and reconnect.
+- [ ] Mobile Boost hidden; sustained moderate and stronger motion yield different cumulative scores without returning to zero; stationary phone earns zero; desktop Boost and Space remain functional.

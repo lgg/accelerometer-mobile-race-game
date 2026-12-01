@@ -7,8 +7,8 @@
 ## Play
 
 - **Host a game:** open on a big screen, choose the finish score and time limit, share a QR code or room link with up to four players, then start the round.
-- **Join a game:** scan the QR code or paste the room code or invitation link on your phone. Enable motion or use Boost. Hold your device securely; gentle controlled movements are sufficient.
-- **Solo demo:** race against one to three bots using motion, touch or Space. No external service required.
+- **Join a game:** scan the QR code or paste the room code or invitation link on your phone. On phones, enable motion once and move continuously. Desktop players can use Boost or Space. Hold your device securely; gentle controlled movements are sufficient.
+- **Solo demo:** race against one to three bots using motion on phones or Boost/Space on desktop. No external service required.
 - Dark theme by default; switch to light anytime. Theme is stored locally.
 
 ## Deploy to GitHub Pages
@@ -31,11 +31,11 @@ Localhost is a secure context on the same device. For testing on a separate phon
 ## Architecture
 
 - Vanilla HTML, CSS and JavaScript ES modules.
-- Host-authoritative game engine; per-player rate limit, round validation, fixed score increments, a three-second countdown, timeout, winner/tie detection, reconnect and rematches. Both peers monitor connection liveness; stale controllers are removed or marked offline.
+- Host-authoritative game engine; per-player rate limit, round validation, bounded motion-weighted score increments, a three-second countdown, timeout, winner/tie detection, reconnect and rematches. Both peers monitor connection liveness; stale controllers are removed or marked offline.
 - PeerJS 1.5.5 with PeerServer Cloud for signaling; QR generation via qrcode-generator 1.4.4. Both are loaded on demand from jsDelivr with pinned versions. Solo does not load either.
 - Host assigns identity per connection; random invitation ID and reconnect token. The invitation is a capability: anyone with the link may join an open lobby. This is a casual party game, not a cheat-proof competition.
 - WebRTC transports game messages. No custom backend. Signaling and STUN/TURN availability are external dependencies; some networks may require a TURN relay. A host must stay open in the foreground. Public cloud availability is not guaranteed. A host disconnect is not migrated to another player. Browser suspension or a long network interruption can end a round; reconnect is best effort.
-- Sensors use native DeviceMotion, permission requests, gravity fallback, magnitude threshold and hysteresis. Screen Wake Lock is best effort. Sensor values are processed locally; only discrete boost events are transmitted.
+- Sensors use native DeviceMotion, permission requests, gravity fallback, smoothed continuous acceleration intensity. Screen Wake Lock is best effort. Sensor values are processed locally; only bounded movement score events are transmitted.
 - iOS: WebKit supports native haptic feedback on direct interaction with an HTML switch since Safari 18. Programmatic switch-click workarounds were reportedly patched in iOS 26.5. The Feedback and Sound switches are actual native switch controls; no fake or guaranteed programmatic vibration on iOS. Android uses navigator.vibrate where available; audio and visual cues supplement start and finish. Audio requires user activation.
 - No analytics or accounts. CDN/signaling providers necessarily see connection metadata.
 
@@ -60,3 +60,7 @@ Room creation confirms only the signaling connection. The WebRTC channel is nego
 ### Experimental compatibility rooms
 
 When WebRTC is blocked, select **Compatibility room (experimental)** on the host setup screen and create a new room. Scan the new QR code; the `mr-r-` invitation automatically selects the alternative transport. This is for testing the demo with a public EMQX MQTT test broker over secure WebSockets (port 8084), not production use. MQTT.js is loaded on demand, pinned to 5.15.1. All game payloads are AES-GCM encrypted with a key derived from the high-entropy invitation; the room topic uses a separate hash. The broker still sees metadata and can interrupt or replay traffic; invited participants share the room secret and are trusted for casual play. Never share sensitive information. Availability, latency and network access are not guaranteed. Normal WebRTC and solo modes remain available without this service.
+
+## v1.0.4
+
+Compatibility rooms are selected by default after real-device WebRTC failures; uncheck the option to try WebRTC. The public broker is still experimental. Control messages use MQTT QoS 1; open and registration retry until accepted, and snapshots include the player's assigned ID. State updates are throttled to reduce traffic. Mobile devices have motion-only gameplay: the intensity meter is instantaneous movement feedback, not a charge bar; sustained motion scores repeatedly without returning to rest. Stronger movement earns up to four points per interval, with a safe cap. Keep a firm grip and avoid violent movements. Desktop Boost/Space remains available. Create new rooms with all devices on the same version.

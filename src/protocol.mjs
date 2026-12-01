@@ -7,7 +7,7 @@ export function parseInvite(input){
 }
 export function validateState(state){
   if(!state||!phases.has(state.phase)||!Number.isSafeInteger(state.round)||state.round<0||![60,100,150].includes(state.target)||![30,45,60].includes(state.seconds)||!Number.isFinite(state.remaining)||state.remaining<0||state.remaining>(state.phase==="countdown"?3000:state.phase==="running"?state.seconds*1000:0)||!Array.isArray(state.players)||state.players.length>4)return false;
-  if(!state.players.every(p=>p&&typeof p.id==="string"&&p.id.length>0&&p.id.length<=80&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=24&&colors.has(p.color)&&typeof p.connected==="boolean"&&typeof p.bot==="boolean"&&Number.isSafeInteger(p.score)&&p.score>=0&&p.score<=state.target&&p.score%2===0))return false;
+  if(!state.players.every(p=>p&&typeof p.id==="string"&&p.id.length>0&&p.id.length<=80&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=24&&colors.has(p.color)&&typeof p.connected==="boolean"&&typeof p.bot==="boolean"&&Number.isSafeInteger(p.score)&&p.score>=0&&p.score<=state.target))return false;
   return new Set(state.players.map(p=>p.id)).size===state.players.length&&new Set(state.players.map(p=>p.color)).size===state.players.length&&(state.winner===null||(state.phase==="finished"&&state.players.some(p=>p.id===state.winner)));
 }
 export function acceptState(previous,next){

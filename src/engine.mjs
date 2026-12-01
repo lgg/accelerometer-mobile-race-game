@@ -33,11 +33,11 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
       if(p.bot&&now-p.last>=220&&random()<0.45){p.last=now;p.score=Math.min(target,p.score+2);if(p.score>=target){finish(p.id);break;}}
     }
   }
-  function move(id,requestedRound,now){
-    if(phase!=="running"||requestedRound!==round||now<startAt||now>=endAt||!Number.isFinite(now))return false;
+  function move(id,requestedRound,now,points=2){
+    if(phase!=="running"||requestedRound!==round||now<startAt||now>=endAt||!Number.isFinite(now)||!Number.isInteger(points)||points<1||points>4)return false;
     const p=players.get(id);
     if(!p||p.bot||!p.connected||now-p.last<120)return false;
-    p.last=now;p.score=Math.min(target,p.score+2);if(p.score>=target)finish(id);return true;
+    p.last=now;p.score=Math.min(target,p.score+points);if(p.score>=target)finish(id);return true;
   }
   function reset(){
     if(phase!=="finished")return false;

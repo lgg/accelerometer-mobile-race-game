@@ -35,16 +35,16 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
     if(!subscribed||queued>=128)return;
     queued++;tx=tx.then(async()=>{if(peer.destroyed||!subscribed||!client?.connected)return;
       const topic=destination(to),payload=await cipher.seal(packet,topic);
-      if(!peer.destroyed&&subscribed&&client?.connected)client.publish(topic,payload,{qos:0,retain:false});
+      if(!peer.destroyed&&subscribed&&client?.connected)client.publish(topic,payload,{qos:packet.kind!=="data"||["hello","welcome","reject"].includes(packet.data?.type)?1:0,retain:false});
     }).catch(()=>notifyError("relay-send")).finally(()=>{queued--;});
   }
   function newConnection(remote,channel){
-    const c=new Emitter();c.peer=remote;c.transport="relay";c.open=false;c.channel=channel;c.tx=0;c.rx=0;c.closed=false;
+    const c=new Emitter();c.peer=remote;c.transport="relay";c.open=false;c.channel=channel;c.tx=0;c.rx=0;c.closed=false;c.stage="created";c.openAttempts=0;c.lastReceived="none";
     const key=remote+":"+channel;connections.set(key,c);
     c.send=data=>{if(c.open&&!c.closed)send(remote,{kind:"data",from:endpoint,channel,seq:++c.tx,data});};
-    c.close=(remoteClose=false)=>{if(c.closed)return;c.closed=true;c.open=false;connections.delete(key);
+    c.close=(remoteClose=false)=>{if(c.closed)return;c.closed=true;c.open=false;c.stage=remoteClose?"remote closed":"closed";if(c.openTimer)clearInterval(c.openTimer);connections.delete(key);
       if(!remoteClose)send(remote,{kind:"close",from:endpoint,channel,seq:++c.tx});c.emit("close");};
-    c.activate=()=>{if(!c.closed&&!c.open){c.open=true;c.emit("open");}};
+    c.activate=()=>{if(!c.closed&&!c.open){c.open=true;c.stage="channel open";if(c.openTimer)clearInterval(c.openTimer);c.emit("open");}};
     return c;
   }
   async function receive(topic,payload){
@@ -57,6 +57,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
       send(msg.from,{kind:"accept",from:endpoint,channel:msg.channel,seq:0});return;
     }
     if(!c||c.closed)return;
+    c.lastReceived=msg.kind==="data"?String(msg.data?.type||"data").slice(0,24):msg.kind;
     if(!host&&msg.kind==="accept"&&msg.seq===0){c.activate();return;}
     if(msg.seq<=c.rx)return;c.rx=msg.seq;
     if(msg.kind==="data"&&c.open)c.emit("data",msg.data);
@@ -64,7 +65,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   }
   peer.connect=(id)=>{if(host||id!==room||peer.disconnected||peer.destroyed)return null;
     const c=newConnection("host",random());
-    send("host",{kind:"open",from:endpoint,channel:c.channel,seq:0});
+    const open=()=>{if(c.closed||c.open)return;c.stage="awaiting host";c.openAttempts++;send("host",{kind:"open",from:endpoint,channel:c.channel,seq:0});c.emit("diagnostic");};open();c.openTimer=setInterval(open,1500);
     return c;
   };
   peer.reconnect=()=>{if(!peer.destroyed&&client&&!client.connected)client.reconnect();};
@@ -73,7 +74,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   Promise.resolve().then(async()=>{
     cipher=await makeRoomCipher(room,webcrypto);if(peer.destroyed)return;
     client=mqtt.connect(url,{clientId:"mr-"+random().slice(0,20),clean:true,keepalive:20,reconnectPeriod:0,connectTimeout:12000,protocolVersion:4,queueQoSZero:false});
-    client.on("connect",()=>{if(peer.destroyed)return;client.subscribe(destination(endpoint),{qos:0},(err,granted)=>{
+    client.on("connect",()=>{if(peer.destroyed)return;client.subscribe(destination(endpoint),{qos:1},(err,granted)=>{
       if(peer.destroyed||!client.connected)return;
       if(err||!granted?.length||granted.some(g=>g.qos===128)){notifyError("relay-subscription");return;}
       subscribed=true;peer.disconnected=false;peer.emit("open",peer.id);
