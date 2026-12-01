@@ -123,3 +123,54 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   }).catch(()=>notifyError("relay-init"));
   return peer;
 }
+
+const directoryCode=/^\d{8}$/,directoryRoom=/^mr-(?:r-)?[a-f0-9]{32}$/;
+async function directoryCipher(code,webcrypto){if(!directoryCode.test(code))throw Error("Invalid short code");return makeRoomCipher("mr-r-"+code.padStart(32,"0"),webcrypto);}
+const directoryOptions=id=>({clientId:"mrd-"+id,clean:true,keepalive:20,reconnectPeriod:3000,connectTimeout:10000,protocolVersion:4,queueQoSZero:false,resubscribe:false});
+// Live request/reply only. Short codes are convenience capabilities, not private 128-bit invitations.
+export function startRoomDirectory({code,room,mqtt,webcrypto=globalThis.crypto,url=RELAY_URL,onStatus=()=>{},isAvailable=()=>true}){
+  let closed=false,client=null,ready=false,epoch=0,busy=0,cipher;const seen=new Map();
+  const status=value=>{if(!closed)onStatus(value);};
+  function stop(){if(closed)return;closed=true;ready=false;epoch++;try{client?.end(true);}catch{}}
+  status("connecting");
+  Promise.resolve().then(async()=>{
+    if(!directoryRoom.test(room))throw Error("Invalid room");
+    cipher=await directoryCipher(code,webcrypto);if(closed)return;
+    const topic=cipher.topic+"/directory-request";
+    client=mqtt.connect(url,directoryOptions(hex(webcrypto.getRandomValues(new Uint8Array(12)))));
+    client.on("connect",()=>{const gen=++epoch;ready=false;try{client.subscribe(topic,{qos:1},(err,granted)=>{if(closed||epoch!==gen)return;ready=!err&&Boolean(granted?.length)&&granted.every(g=>g.qos!==128);status(ready?"ready":"unavailable");});}catch{status("unavailable");}});
+    const lost=()=>{epoch++;ready=false;status("unavailable");};client.on("close",lost);client.on("error",lost);
+    client.on("message",(incoming,payload)=>{
+      if(closed||!ready||!isAvailable()||incoming!==topic||!payload||payload.length>64||busy>=8)return;
+      const nonce=payload.toString();if(!idPattern.test(nonce))return;const t=Date.now();
+      for(const [key,at] of seen)if(t-at>10000)seen.delete(key);
+      if(seen.has(nonce)&&t-seen.get(nonce)<600||!seen.has(nonce)&&seen.size>=64)return;seen.set(nonce,t);busy++;const gen=epoch,dest=cipher.topic+"/directory-reply/"+nonce;
+      cipher.seal({room,nonce},dest).then(body=>{if(!closed&&ready&&epoch===gen&&client.connected&&isAvailable())client.publish(dest,body,{qos:0,retain:false});}).catch(()=>{}).finally(()=>{busy--;});
+    });
+  }).catch(()=>status("unavailable"));
+  return stop;
+}
+export function lookupRoomCode({code,mqtt,webcrypto=globalThis.crypto,url=RELAY_URL,timeout=10000}){
+  let client=null,closed=false,timer=null,repeat=null,settle=null,finish,processing=0;const matches=new Set();
+  const promise=new Promise((resolve,reject)=>{
+    finish=(error,room)=>{if(closed)return;closed=true;clearTimeout(timer);clearTimeout(settle);clearInterval(repeat);try{client?.end(true);}catch{}if(error)reject(Error(error));else resolve(room);};
+    timer=setTimeout(()=>finish("Room code not found. Check the code or use the invite link."),timeout);
+    Promise.resolve().then(async()=>{
+      const cipher=await directoryCipher(code,webcrypto);if(closed)return;
+      const nonce=hex(webcrypto.getRandomValues(new Uint8Array(16))),topic=cipher.topic+"/directory-request",reply=cipher.topic+"/directory-reply/"+nonce;
+      client=mqtt.connect(url,{...directoryOptions(hex(webcrypto.getRandomValues(new Uint8Array(12)))),reconnectPeriod:0});
+      const request=()=>{if(!closed&&client.connected)try{client.publish(topic,nonce,{qos:0,retain:false});}catch{}};
+      client.on("message",(incoming,payload)=>{
+        if(closed||incoming!==reply||!payload||payload.length>2048||processing>=8)return;processing++;
+        cipher.open(payload.toString(),reply).then(msg=>{
+          if(closed||msg?.nonce!==nonce||typeof msg.room!=="string"||!directoryRoom.test(msg.room))return;matches.add(msg.room);
+          if(matches.size>1){finish("More than one room uses this code. Use the invite link or QR.");return;}
+          if(settle===null)settle=setTimeout(()=>finish(null,[...matches][0]),900);
+        }).catch(()=>{}).finally(()=>processing--);
+      });
+      client.on("connect",()=>{if(closed)return;try{client.subscribe(reply,{qos:1},(err,granted)=>{if(closed)return;if(err||!granted?.length||granted.some(g=>g.qos===128)){finish("Room code lookup unavailable. Use the invite link.");return;}request();clearInterval(repeat);repeat=setInterval(request,750);});}catch{finish("Room code lookup unavailable. Use the invite link.");}});
+      client.on("error",()=>finish("Room code lookup unavailable. Use the invite link."));client.on("close",()=>finish("Room code lookup disconnected. Use the invite link."));
+    }).catch(()=>finish("Room code lookup unavailable. Use the invite link."));
+  });
+  return {promise,cancel:()=>finish?.("Room code lookup cancelled.")};
+}

@@ -50,3 +50,6 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 - [ ] Android with available sensor: no enable button; motion scores immediately at race start. iOS already granted: no prompt; iOS not granted: highlighted action above lanes. Denied/stalled sensors show retry; late readings recover automatically.
 - [ ] Identical motion traces at 20/30/60/100 Hz and jittered intervals score similarly; stationary and stale samples do not score. Test physical devices side by side; compare local sensor diagnostics.
 - [ ] Race panel above controller on narrow screens; vibration test shows API result; Android start/finish vibration and audio/visual fallback; iOS automatic vibration unavailable.
+
+- [ ] Join via eight digits with leading zeros, spaces or no separators, full link/QR, either transport. Directory unavailable does not stop a full-link connection. Verify host exit removes the live lookup; collision prompts QR fallback.
+- [ ] Expand all panels in dark/light themes at mobile and desktop widths; keyboard focus and native open/close semantics. Vibration test visible on mobile even when unsupported.

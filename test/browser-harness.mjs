@@ -9,7 +9,7 @@ export function makeBrowser(source,html,modules,clock,transport,{mobile=false,mo
   const window={scrollTo(){},addEventListener(n,fn){listeners.set(n,fn);},removeEventListener(n,fn){if(listeners.get(n)===fn)listeners.delete(n);},DeviceMotionEvent:motionApi,Peer:transport.DirectPeer,mqtt:{connect(){}},qrcode:()=>({addData(){},make(){},getModuleCount(){return 21},isDark(){return false}}),RTCPeerConnection:function(){},isSecureContext:true};
   const location={pathname:"/accelerometer-mobile-race-game/",origin:"https://example.test",search:"",hash:""};
   class InviteURL{constructor(path,origin){this.base=origin+path;this.params=[];this.searchParams={set:(k,v)=>this.params.push(k+"="+v)};}get href(){return this.base+"?"+this.params.join("&");}}
-  const globals={document,window,location,history:{replaceState(){}},localStorage:{getItem(){return null},setItem(){}},navigator:{userAgent:mobile?"Android":"Desktop",...(vibrate?{vibrate}: {})},performance:{now:()=>clock.time},crypto:transport.crypto,confirm:()=>true,setTimeout:clock.timeout,setInterval:clock.interval,clearTimeout:clock.clear,clearInterval:clock.clear,URL:InviteURL,URLSearchParams:class{get(){return null}},...modules,isMobileDevice:()=>mobile,createRelayPeer:transport.relay,createWebRtcPeer:(Peer,id,opts)=>modules.createWebRtcPeer(Peer,id,opts,{setTimer:clock.timeout,clearTimer:clock.clear})};
+  const globals={document,window,location,history:{replaceState(){}},localStorage:{getItem(){return null},setItem(){}},navigator:{userAgent:mobile?"Android":"Desktop",...(vibrate?{vibrate}: {})},performance:{now:()=>clock.time},crypto:transport.crypto,confirm:()=>true,setTimeout:clock.timeout,setInterval:clock.interval,clearTimeout:clock.clear,clearInterval:clock.clear,URL:InviteURL,URLSearchParams:class{get(){return null}},...modules,isMobileDevice:()=>mobile,createRelayPeer:transport.relay,startRoomDirectory:transport.advertise,lookupRoomCode:transport.lookup,createWebRtcPeer:(Peer,id,opts)=>modules.createWebRtcPeer(Peer,id,opts,{setTimer:clock.timeout,clearTimer:clock.clear})};
   new Function(...Object.keys(globals),source.replace(/^import .*;\n/gm,""))(...Object.values(globals));
   return {get,go:mode=>buttons.find(b=>b.dataset.go===mode).onclick(),submit:()=>get("settings").onsubmit({preventDefault(){}}),listeners,document};
 }
@@ -19,7 +19,7 @@ export function fakeClock(){
   return {get time(){return time;},get count(){return tasks.size;},timeout:(fn,delay)=>timer(fn,delay,false),interval:(fn,delay)=>timer(fn,delay,true),clear:id=>tasks.delete(id),advance(ms){const end=time+ms;while(true){const next=[...tasks].filter(([,v])=>v.at<=end).sort((a,b)=>a[1].at-b[1].at||a[0]-b[0])[0];if(!next)break;const [id,t]=next;time=t.at;if(t.delay)t.at+=t.delay;else tasks.delete(id);t.fn();}time=end;}};
 }
 export function fakeTransport(clock){
-  let seed=0;const rooms=new Map(),peers=[],pairs=[];const rules={drop:()=>false,delay:()=>1,failSignaling:0};
+  let seed=0;const rooms=new Map(),directory=new Map(),peers=[],pairs=[];const rules={drop:()=>false,delay:()=>1,failSignaling:0};
   const crypto={getRandomValues(a){for(let i=0;i<a.length;i++)a[i]=(seed+i)%256;seed++;return a;}};
   class Emitter{constructor(){this.handlers={}}on(n,fn){(this.handlers[n]||=[]).push(fn)}emit(n,...args){for(const f of this.handlers[n]||[])f(...args)}}
   class Conn extends Emitter{
@@ -36,5 +36,5 @@ export function fakeTransport(clock){
     destroy(){this.destroyed=true;this.disconnected=true;if(this.host)rooms.delete(this.id);for(const c of this.conns)c.close();}
   }
   class DirectPeer extends Peer{constructor(id){super(id||"client-"+peers.length,Boolean(id));}get open(){return !this.disconnected&&!this.destroyed;}}
-  return {crypto,peers,pairs,rules,Peer,DirectPeer,relay:({room,host})=>new Peer(room,host)};
+  return {crypto,peers,pairs,rules,Peer,DirectPeer,advertise({code,room,onStatus,isAvailable}){directory.set(code,{room,isAvailable});onStatus("ready");return ()=>directory.delete(code);},lookup({code}){const entry=directory.get(code);return {promise:entry?.isAvailable()?Promise.resolve(entry.room):Promise.reject(Error("Room code not found")),cancel(){}};},relay:({room,host})=>new Peer(room,host)};
 }

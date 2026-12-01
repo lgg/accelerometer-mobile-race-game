@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.0.12';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.12';
-import {validateState, parseInvite, acceptState} from './protocol.mjs?v=1.0.12';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.12';
-import {createRelayPeer} from './relay.mjs?v=1.0.12';
+import {createRace} from './engine.mjs?v=1.0.13';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.13';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode} from './protocol.mjs?v=1.0.13';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.13';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.0.13';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -41,7 +41,7 @@ function boot(){
   function stopSession(graceful=false){
     generation++;
     const s=session;session=null;if(!s)return;
-    s.closed=true;clearInterval(s.loop);clearInterval(s.watchdog);clearInterval(s.heartbeat);clearInterval(s.helloTimer);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.startupTimeout);clearTimeout(s.resumeTimer);clearTimeout(s.sensorTimer);clearInterval(s.motionLoop);clearTimeout(s.reconnectSignal);
+    s.closed=true;s.directoryStop?.();s.lookupCancel?.();clearInterval(s.loop);clearInterval(s.watchdog);clearInterval(s.heartbeat);clearInterval(s.helloTimer);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.startupTimeout);clearTimeout(s.resumeTimer);clearTimeout(s.sensorTimer);clearInterval(s.motionLoop);clearTimeout(s.reconnectSignal);
     for(const timer of s.handshakes?.values()||[])clearTimeout(timer);for(const d of s.diagnostics.values())d.dispose?.();s.diagnostics.clear();
     if(typeof navigator.vibrate==="function")try{navigator.vibrate(0);}catch{}
     if(s.motionHandler)window.removeEventListener("devicemotion",s.motionHandler);
@@ -55,17 +55,18 @@ function boot(){
     if(next==="home"&&session&&session.state&&["running","countdown"].includes(session.state.phase)&&!confirm("Leave the current race?"))return;
     stopSession(true);mode=next;if(next==="home"){cleanURL();show("home");return;}
     $("setup-title").textContent={host:"Host a game",join:"Join a game",solo:"Solo race"}[next];
-    $("setup-desc").textContent={host:"Open this screen on a computer or TV, then invite friends.",join:"Enter the room code from the host screen.",solo:mobile?"Race against bots by moving your phone.":"Race against bots using Space or the Boost button."}[next];
+    $("setup-desc").textContent={host:"Open this screen on a computer or TV, then invite friends.",join:"Enter the 8-digit code from the host screen or paste an invite link.",solo:mobile?"Race against bots by moving your phone.":"Race against bots using Space or the Boost button."}[next];
     $("room-fields").hidden=next!=="join";$("race-fields").hidden=next==="join";$("bot-field").hidden=next!=="solo";
     $("network-options").hidden=next==="solo";$("compat-field").hidden=next!=="host";$("compat").checked=next==="host";$("room-code").required=next==="join";$("room-code").value=room;$("submit").disabled=false;
     $("submit").textContent={host:"Create room",join:"Connect",solo:"Play solo"}[next];status("");show("setup");
   }
   document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
+  $("room-code").addEventListener("input",()=>{const field=$("room-code"),value=field.value;if(/^[0-9\s-]+$/.test(value)){const digits=value.replace(/[\s-]/g,"");if(digits.length<=8){const formatted=digits.length>4?digits.slice(0,4)+" "+digits.slice(4):digits;if(value!==formatted)field.value=formatted;}}});
   function audioUnlock(){
     if(!$("sound").checked)return;
     try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;audio||=new Audio();if(audio.state==="suspended")audio.resume().catch(()=>{});}catch{}
   }
-  function vibrate(pattern){const result=requestVibration(navigator,pattern,document.visibilityState==="visible");$("vibration-status").textContent={accepted:"Vibration request accepted by browser (physical vibration not confirmed).",blocked:"Vibration blocked. Check browser and system vibration settings.",unsupported:"Automatic vibration is unavailable in this browser; use sound and visual feedback.",hidden:"Vibration requires the visible game screen."}[result];return result;}
+  function vibrate(pattern){const result=requestVibration(navigator,pattern,document.visibilityState==="visible");$("vibration-status").textContent={accepted:"Vibration request accepted by browser (physical vibration not confirmed).",blocked:"Vibration blocked. Check browser and system vibration settings, Silent and Do Not Disturb modes.",unsupported:"Automatic vibration is unavailable in this browser; use sound and visual feedback.",hidden:"Vibration requires the visible game screen."}[result];return result;}
   $("test-vibration").onclick=()=>{audioUnlock();if(active(session))vibrate([250,120,250]);};
   function signal(kind){
     if($("feedback").checked){
@@ -86,7 +87,7 @@ function boot(){
     $("lanes").replaceChildren();s.lanes=new Map();
     $("race-title").textContent="Waiting for racers";$("race-status").textContent="";$("timer").textContent="—";$("start").disabled=true;$("again").hidden=true;$("start").hidden=false;
     $("retry-host").hidden=true;$("retry-connection").hidden=true;$("boost").disabled=true;$("boost").hidden=mobile;$("motion").hidden=true;$("motion-alert").hidden=true;$("motion-meter").hidden=!mobile;$("controller-title").textContent="Ready?";$("motion-status").textContent=mobile?"Checking motion sensor…":"Use Space or Boost during the race.";$("motion").disabled=false;$("motion").textContent="Enable motion";$("meter").style.width="0%";
-    $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;$("host-diagnostics").textContent="";$("join-diagnostics").textContent="";$("sensor-diagnostics").textContent="";$("test-vibration").hidden=!mobile||typeof navigator.vibrate!=="function";$("vibration-status").textContent=mobile?(typeof navigator.vibrate==="function"?"Test vibration to check device feedback.":"Automatic vibration is not supported; sound and visual feedback are available."):"";show("game");if(mobile&&s.mode!=="host")startMotion(s);
+    $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;$("host-diagnostics").textContent="";$("join-diagnostics").textContent="";$("sensor-diagnostics").textContent="";$("test-vibration").hidden=!mobile;$("vibration-status").textContent=mobile?(typeof navigator.vibrate==="function"?"Test vibration to check device feedback.":"Automatic vibration is not supported in this browser. The test will report support."):"";$("motion-details").hidden=!mobile;show("game");if(mobile&&s.mode!=="host")startMotion(s);
   }
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
   function render(s,state){
@@ -214,8 +215,8 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.12");
-    $("invite-link").value=url.href;$("invite-code").value=room;$("qr").textContent="Generating QR…";
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.13");
+    $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
       const qr=window.qrcode(0,"M");qr.addData(url.href);qr.make();const count=qr.getModuleCount(),scale=5,margin=4;
@@ -229,7 +230,7 @@ function boot(){
     const field=$(id),s=session;try{await navigator.clipboard.writeText(field.value);if(active(s))$("copy-status").textContent="Copied.";}
     catch{if(active(s)){field.focus();field.select();$("copy-status").textContent="Select and copy the highlighted text.";}}
   }
-  $("copy").onclick=()=>copyField("invite-link");$("copy-code").onclick=()=>copyField("invite-code");
+  $("copy").onclick=()=>copyField("invite-link");$("copy-code").onclick=()=>copyField("short-code");
   function expireReservations(s,t){
     let changed=false;
     for(const [id,expiry] of s.reservations){if(t<expiry)continue;s.reservations.delete(id);for(const [token,value] of s.tokens)if(value===id){s.tokens.delete(token);s.tokenAttempts.delete(token);}s.race.removeOffline(id);changed=true;}
@@ -316,15 +317,16 @@ function boot(){
   function failSetup(s,msg){
     if(!active(s))return;stopSession();show("setup");$("submit").disabled=false;status(msg);
   }
+  function advertiseRoom(s){if(s.directoryStop||s.directoryStarting)return;s.directoryStarting=true;$("code-status").textContent="Activating short code…";loadRelay().then(()=>{if(!active(s))return;s.directoryStop=startRoomDirectory({code:s.shortCode,room:s.room,mqtt:window.mqtt,isAvailable:()=>active(s)&&!s.offline&&!s.exhausted&&Boolean(s.peer&&!s.peer.disconnected&&!s.peer.destroyed),onStatus:state=>{if(active(s))$("code-status").textContent=state==="ready"?"Enter these eight digits to join.":state==="connecting"?"Activating short code…":"Short code lookup unavailable. Use the link or QR.";}});}).catch(()=>{if(active(s))$("code-status").textContent="Short code lookup unavailable. Use the link or QR.";}).finally(()=>s.directoryStarting=false);}
   function host(s,opts,restarting=false){
-    s.hostOptions=opts;const room=restarting?s.room:(s.compat?"mr-r-":"mr-")+randomId();s.room=room;const peer=s.peer=s.compat?createRelayPeer({room,host:true,mqtt:window.mqtt}):createWebRtcPeer(window.Peer,room,{debug:1,config:iceConfig(s.networkMode,s.turn)});
+    s.hostOptions=opts;s.shortCode||=newShortCode(crypto);const room=restarting?s.room:(s.compat?"mr-r-":"mr-")+randomId();s.room=room;const peer=s.peer=s.compat?createRelayPeer({room,host:true,mqtt:window.mqtt}):createWebRtcPeer(window.Peer,room,{debug:1,config:iceConfig(s.networkMode,s.turn)});
     const currentPeer=()=>active(s)&&s.peer===peer;
     if(!restarting)s.startupTimeout=setTimeout(()=>{if(currentPeer())failSetup(s,"Could not create room. Check the network service and try again.");},STARTUP_TIMEOUT);
     peer.on("connection",c=>{if(currentPeer()&&s.race&&!s.exhausted&&!s.offline)hostConnection(s,c);else c.close();});
     peer.on("open",()=>{
       if(!currentPeer()||s.exhausted)return;clearTimeout(s.reconnectSignal);s.reconnectSignal=null;s.signalOnlineAt=now();$("retry-host").hidden=true;
       if(!s.race){clearTimeout(s.startupTimeout);initLocal(s,createRace({...opts,allowReconnect:true}));qrInvite(s,room);s.watchdog=setInterval(()=>{if(!active(s)||document.visibilityState!=="visible"||now()<(s.hostResumeUntil||0))return;const t=now();for(const rec of [...s.members.values()])if(t-rec.lastSeen>HOST_STALE)rec.terminate();expireReservations(s,t);},3000);}
-      $("network-status").textContent=s.offline?"Network offline · waiting for connection…":s.compat?"Room online · encrypted experimental WebSocket relay.":"Room online · direct WebRTC connection when possible.";
+      advertiseRoom(s);$("network-status").textContent=s.offline?"Network offline · waiting for connection…":s.compat?"Room online · encrypted experimental WebSocket relay.":"Room online · direct WebRTC connection when possible.";
     });
     peer.on("disconnected",()=>{if(!currentPeer())return;if(s.exhausted)return;if(s.offline)return;if(s.race)$("network-status").textContent="Signaling disconnected. Existing players may still be connected; retrying…";else status("Network service disconnected · retrying…");retrySignal(s);});
     peer.on("error",error=>{
@@ -395,14 +397,16 @@ function boot(){
     });
   }
   $("settings").onsubmit=async event=>{
-    event.preventDefault();if(session)return;audioUnlock();const selected=mode,room=parseInvite($("room-code").value),name=$("nickname").value.trim().slice(0,24)||"Racer";
+    event.preventDefault();if(session)return;audioUnlock();const selected=mode,short=parseShortCode($("room-code").value);let room=parseInvite($("room-code").value);const name=$("nickname").value.trim().slice(0,24)||"Racer";
     if(selected!=="solo"&&navigator.onLine===false){status("Network offline. Connect to the internet and try again.");return;}
-    if(selected==="join"&&!validRoom(room)){status("Enter the full room code from the host screen.");return;}
+    if(selected==="join"&&!validRoom(room)&&!short){status("Enter the 8-digit room code or paste the invite link.");return;}
     const opts={target:Number($("target").value),seconds:Number($("duration").value)};
-    let turn=null;try{if(selected!=="solo"&&!(selected==="host"&&$("compat").checked)&&!(selected==="join"&&room.startsWith("mr-r-")))turn=readTurn($("turn-url").value,$("turn-user").value,$("turn-password").value);}catch(error){status(error.message);return;}
-    const s=session=makeSession(selected),g=++generation;s.compat=selected==="host"?$("compat").checked:selected==="join"&&room.startsWith("mr-r-");s.networkMode=$("network-mode").value||"auto";s.turn=turn;if(!s.compat&&selected!=="solo"&&s.networkMode==="relay"&&!turn){stopSession();status("Relay-only mode requires your own TURN server credentials.");return;}$("submit").disabled=true;
+    let turn=null;
+    const s=session=makeSession(selected),g=++generation;s.compat=selected==="host"?$("compat").checked:selected==="join"&&room.startsWith("mr-r-");s.networkMode=$("network-mode").value||"auto";s.turn=turn;$("submit").disabled=true;
     try{
       if(selected==="solo"){solo(s,opts);return;}
+      if(selected==="join"&&short&&!room){status("Finding room "+formatShortCode(short)+"…");await loadRelay();if(!active(s)||g!==generation)return;const lookup=lookupRoomCode({code:short,mqtt:window.mqtt});s.lookupCancel=lookup.cancel;room=await lookup.promise;s.lookupCancel=null;if(!active(s)||g!==generation)return;s.compat=room.startsWith("mr-r-");}
+      if(!s.compat){turn=readTurn($("turn-url").value,$("turn-user").value,$("turn-password").value);if(s.networkMode==="relay"&&!turn)throw Error("Relay-only mode requires your own TURN server credentials.");s.turn=turn;}
       status(s.compat?"Connecting to the experimental relay…":"Connecting to the signaling service…");if(s.compat)await loadRelay();else await loadPeer();
       if(!active(s)||g!==generation)return;
       if(!s.compat&&!window.RTCPeerConnection)throw Error("WebRTC is not supported in this browser. Try a compatibility room.");

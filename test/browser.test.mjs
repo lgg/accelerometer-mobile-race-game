@@ -210,3 +210,10 @@ test('motion permission denial preserves a visible retry and never enables unava
   await phone.get('motion').onclick();assert(!phone.get('motion').hidden);assert(!phone.get('motion-alert').hidden);assert(phone.get('motion-alert-text').textContent.includes('denied'));
   phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('short code connects to same room and long invitation remains valid',async()=>{
+  const s=await setup();await Promise.resolve();const code=s.host.get('short-code').value;assert(/^\d{4} \d{4}$/.test(code));assert(s.host.get('invite-link').value.includes(s.room));
+  const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:true});phone.go('join');phone.get('room-code').value=code.replace(' ','');await phone.submit();s.clock.advance(50);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(!phone.get('test-vibration').hidden);phone.get('test-vibration').onclick();assert(phone.get('vibration-status').textContent.includes('unavailable'));
+  const long=await join(s,false);assert.equal(long.get('connection-status').textContent,'Connected to host');
+  phone.go('home');long.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});

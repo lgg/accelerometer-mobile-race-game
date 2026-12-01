@@ -19,3 +19,7 @@ export function acceptState(previous,next){
   if(next.phase===previous.phase&&["running","countdown"].includes(next.phase)&&next.remaining>previous.remaining)return false;
   return true;
 }
+
+export function parseShortCode(value){if(typeof value!=="string"||!/^[0-9\s-]+$/.test(value))return "";const digits=value.replace(/[\s-]/g,"");return /^\d{8}$/.test(digits)?digits:"";}
+export function formatShortCode(value){const digits=parseShortCode(value);return digits?digits.slice(0,4)+" "+digits.slice(4):"";}
+export function newShortCode(webcrypto=globalThis.crypto){const a=new Uint32Array(1);do{webcrypto.getRandomValues(a);}while(a[0]>=4200000000);return String(a[0]%100000000).padStart(8,"0");}
