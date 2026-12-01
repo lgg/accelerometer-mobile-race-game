@@ -224,3 +224,19 @@ test('sixteen concurrent relay channels exchange race traffic and reconnect with
   }finally{for(const peer of peers)peer.destroy();host.destroy();}
   assert(mqtt.clients.every(c=>!c.connected));
 });
+
+test('slow relay coalesces stale snapshots without dropping synchronization or phase transitions',async()=>{
+  const mqtt=directoryBroker(),room='mr-r-'+'9'.repeat(32),host=createRelayPeer({room,host:true,mqtt,webcrypto}),phone=createRelayPeer({room,host:false,mqtt,webcrypto});
+  let hostConn;const received=[];host.on('connection',c=>{hostConn=c;});
+  try{
+    await waitDirectory(()=>!host.disconnected&&!phone.disconnected);const c=phone.connect(room);c.on('data',m=>received.push(m));await waitDirectory(()=>c.open&&hostConn?.open);
+    const send=(revision,phase='running',sync=null)=>hostConn.send({type:'state',revision,sync,state:{round:1,phase}});
+    for(let i=1;i<=300;i++)assert(send(i));
+    assert(send(301,'running','challenge'));for(let i=302;i<=500;i++)assert(send(i));
+    assert(send(501,'finished'));assert(send(502,'lobby'));
+    await waitDirectory(()=>received.some(m=>m.revision===502));
+    assert.deepEqual(received.map(m=>m.revision),[300,301,500,501,502]);assert.equal(received[1].sync,'challenge');assert(!host.disconnected);
+    for(let i=503;i<=800;i++)assert(send(i,'lobby'));hostConn.close();
+    await waitDirectory(()=>!c.open);assert(!received.some(m=>m.revision>=503));
+  }finally{host.destroy();phone.destroy();}
+});

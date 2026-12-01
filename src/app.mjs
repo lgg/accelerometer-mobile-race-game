@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.1.0';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.0';
-import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.0';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.0';
-import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.0';
+import {createRace} from './engine.mjs?v=1.1.1';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.1';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.1';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.1';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.1';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -37,7 +37,7 @@ function boot(){
   function show(id){for(const x of ["home","setup","game"])$(x).hidden=x!==id;window.scrollTo(0,0);}
   function status(msg){$("setup-status").textContent=msg;}
   function active(s){return Boolean(s&&session===s&&!s.closed);}
-  function safeSend(conn,data){if(!conn?.open)return false;try{if((conn.dataChannel?.bufferedAmount||0)>262144)return false;const result=conn.send(data);return result!==false&&conn.open;}catch{return false;}}
+  function safeSend(conn,data){if(!conn?.open)return false;try{const volatile=data.type==="state"&&data.sync==null;const limit=volatile?65536:262144;if((conn.dataChannel?.bufferedAmount||0)>limit)return false;const result=conn.send(data);return result!==false&&conn.open;}catch{return false;}}
   function stopSession(graceful=false){
     generation++;
     const s=session;session=null;if(!s)return;
@@ -84,7 +84,7 @@ function boot(){
   function openGame(s){
     $("mode-label").textContent={host:"HOST SCREEN",join:"PLAYER CONTROLLER",solo:"SOLO MODE"}[s.mode];
     $("host-controls").hidden=s.mode==="join";$("invite").hidden=s.mode!=="host";$("controller").hidden=s.mode==="host";
-    $("lanes").replaceChildren();s.lanes=new Map();$("race-result").hidden=true;$("race-result").dataset.outcome="";$("result-title").textContent="";$("result-message").textContent="";
+    $("lanes").replaceChildren();$("lanes").dataset.compact="false";s.lanes=new Map();$("race-result").hidden=true;$("race-result").dataset.outcome="";$("result-title").textContent="";$("result-message").textContent="";
     $("race-title").textContent="Waiting for racers";$("race-status").textContent="";$("timer").textContent="—";$("start").disabled=true;$("again").hidden=true;$("start").hidden=false;
     $("retry-host").hidden=true;$("retry-connection").hidden=true;$("boost").disabled=true;$("boost").hidden=mobile;$("motion").hidden=true;$("motion-alert").hidden=true;$("motion-meter").hidden=!mobile;$("controller-title").textContent="Ready?";$("motion-status").textContent=mobile?"Checking motion sensor…":"Use Space or Boost during the race.";$("motion").disabled=false;$("motion").textContent="Enable motion";$("meter").style.width="0%";
     $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;$("host-diagnostics").textContent="";$("join-diagnostics").textContent="";$("sensor-diagnostics").textContent="";$("test-vibration").hidden=!mobile;$("vibration-status").textContent=mobile?(typeof navigator.vibrate==="function"?"Test vibration to check device feedback.":"Automatic vibration is not supported in this browser. The test will report support."):"";$("motion-details").hidden=!mobile;$("native-haptic-test").hidden=!mobile||typeof navigator.vibrate==="function"||!(/iPhone|iPad|iPod/i.test(navigator.userAgent||"")||(/Mac/i.test(navigator.platform||"")&&(navigator.maxTouchPoints||0)>1));show("game");if(mobile&&s.mode!=="host")startMotion(s);
@@ -119,6 +119,7 @@ function boot(){
         track.setAttribute("aria-hidden","true");label.append(name,score);track.append(trail,racer);root.append(label,track);$("lanes").append(root);
         l={root,name,score,track,trail,racer};s.lanes.set(p.id,l);
       }
+      l.root.dataset.self=String(p.id===s.playerId);
       const name=p.name+(p.id===s.playerId?" (you)":"")+(p.bot?" · BOT":"")+(p.connected?"":" · offline");
       if(l.name.textContent!==name)l.name.textContent=name;
       const score=p.score+" / "+state.target;if(l.score.textContent!==score)l.score.textContent=score;
@@ -227,7 +228,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.0");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.1");
     $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
@@ -271,7 +272,8 @@ function boot(){
     c.on("data",msg=>{
       if(!active(s)||closedFlag||rejecting||!msg||typeof msg!=="object"||Array.isArray(msg))return;
       if(!rec){
-        if(msg.type!=="hello"||!validToken(msg.token)||typeof msg.name!=="string"||msg.name.length>24||msg.version!==PROTOCOL_VERSION||!Number.isSafeInteger(msg.attempt)||msg.attempt<1){reject("Invalid player request or incompatible version. Refresh all devices.");return;}
+        if(msg.type==="hello"&&msg.version!==PROTOCOL_VERSION){reject("Incompatible game version. Refresh the game on all devices.");return;}
+        if(msg.type!=="hello"||!validToken(msg.token)||typeof msg.name!=="string"||msg.name.length>24||!Number.isSafeInteger(msg.attempt)||msg.attempt<1){reject("Invalid player request.");return;}
         expireReservations(s,now());let id=s.tokens.get(msg.token);if(id&&msg.attempt<=(s.tokenAttempts.get(msg.token)||0)){reject("Outdated connection attempt.");return;}
         const returning=Boolean(id&&s.race.snapshot(now()).players.some(p=>p.id===id));
         if(returning){
@@ -380,7 +382,7 @@ function boot(){
         if(msg.type==="room-closed"){s.rejected=true;lost("Host closed the room. Join a new room.");return;}
         if(msg.type==="reject"){s.rejected=true;lost(String(msg.reason||"Host rejected connection").slice(0,180));return;}
         const registration=registrationState(msg,s.ready?s.playerId:s.pendingId);
-        if(registration&&validateState(msg.state)&&Number.isSafeInteger(msg.revision)&&msg.revision>0){
+        if(registration&&validateState(msg.state)&&ROOM_SIZES.includes(msg.state.maxPlayers)&&Number.isSafeInteger(msg.revision)&&msg.revision>0){
           if(s.ready&&registration.confirmed&&s.awaitingFresh&&msg.sync===s.syncToken&&msg.revision<=s.receivedRevision){s.awaitingFresh=false;s.syncToken=null;clearTimeout(s.resumeTimer);s.lastStateAt=now();if(!s.offline)$("connection-status").textContent="Connected to host";if(s.state)render(s,s.state);return;}
           if(msg.revision<=s.receivedRevision)return;
           if(!s.ready){s.receivedRevision=msg.revision;s.pendingId=registration.id;if(!registration.confirmed){$("connection-status").textContent="Player registered · confirming connection…";safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});return;}s.state=null;s.playerId=registration.id;s.ready=true;clearInterval(s.helloTimer);clearTimeout(s.connectTimeout);safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}

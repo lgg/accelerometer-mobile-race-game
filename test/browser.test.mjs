@@ -273,3 +273,15 @@ test('sixteen-player ordinary WebRTC room accepts its full roster and reconnects
   transport.peers[1].outage();clock.advance(7000);assert.equal(phones[0].get('connection-status').textContent,'Connected to host');assert.equal(host.get('lanes').children.length,16);
   phones.forEach(p=>p.go('home'));extra.go('home');host.go('home');clock.advance(20);assert.equal(clock.count,0);
 });
+
+test('large-room controller identifies its own track, resets compact mode on exit and validates room size',async()=>{
+  const s=await setup(16),phones=[];for(let i=0;i<16;i++)phones.push(await join(s,i===15));const last=phones[15];
+  assert.equal(last.get('lanes').dataset.compact,'true');assert.equal(last.get('lanes').children.filter(l=>l.dataset.self==='true').length,1);assert.equal(last.get('lanes').children[15].dataset.self,'true');
+  assert(s.host.get('lanes').children.every(l=>l.dataset.self==='false'));
+  last.go('home');last.go('join');last.get('room-code').value=s.room;await last.submit();assert.equal(last.get('lanes').dataset.compact,'false');s.clock.advance(100);assert.equal(last.get('lanes').dataset.compact,'true');
+  phones.forEach(p=>p.go('home'));s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
+test('old protocol and invalid host capacity fail cleanly',async()=>{
+  const s=await setup(16);const peer=s.transport.relay({room:s.room,host:false});s.clock.advance(10);const c=peer.connect(s.room);let rejected='';c.on('open',()=>c.send({type:'hello',token:'f'.repeat(32),name:'Old',version:modules.PROTOCOL_VERSION-1,attempt:1}));c.on('data',m=>{if(m.type==='reject')rejected=m.reason;});s.clock.advance(100);assert(rejected.includes('Incompatible game version'));assert.equal(s.host.get('lanes').children.length,0);peer.destroy();s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+  const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);host.go('host');host.get('max-players').value='17';await host.submit();assert(host.get('setup-status').textContent.includes('supported room size'));assert.equal(transport.peers.length,0);assert.equal(clock.count,0);
+});

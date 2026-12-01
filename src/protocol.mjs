@@ -14,7 +14,7 @@ export function validateState(state){
 }
 export function acceptState(previous,next){
   if(!previous)return true;
-  if(next.maxPlayers!==previous.maxPlayers||next.round<previous.round)return false;
+  if(next.maxPlayers!==previous.maxPlayers||next.target!==previous.target||next.seconds!==previous.seconds||next.round<previous.round)return false;
   if(next.round>previous.round)return true;
   const rank={countdown:0,running:1,finished:2,lobby:3};
   if(rank[next.phase]<rank[previous.phase])return false;

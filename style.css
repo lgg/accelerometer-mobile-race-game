@@ -31,3 +31,6 @@
 .lanes[data-compact=true]{gap:9px;margin-top:16px}.lanes[data-compact=true] .track{height:30px;margin-top:3px}.lanes[data-compact=true] .racer{height:22px;width:27px;font-size:16px;left:calc(var(--progress) * (100% - 35px))}.lanes[data-compact=true] .lane-label{font-size:12px}
 @media(min-width:1000px){#game[data-mode=host] .lanes[data-compact=true]{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}}
 @media(max-width:720px){.race-panel .lanes[data-compact=true]{gap:7px}.race-panel .lanes[data-compact=true] .track{height:26px}.race-panel .lanes[data-compact=true] .racer{height:20px}}
+
+/* Keep the local racer visible first on narrow screens in large rooms. */
+@media(max-width:720px){#game[data-mode=join] .lanes[data-compact=true] .lane[data-self=true]{order:-1}.lanes[data-compact=true] .lane[data-self=true] .lane-label{color:var(--accent)}.lanes[data-compact=true] .lane[data-self=true] .track{border-color:var(--accent)}}

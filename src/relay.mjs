@@ -1,4 +1,4 @@
-import {MAX_ROOM_CHANNELS} from './protocol.mjs?v=1.1.0';
+import {MAX_ROOM_CHANNELS} from './protocol.mjs?v=1.1.1';
 export const RELAY_URL="wss://broker.emqx.io:8084/mqtt";
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
 const unhex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
@@ -38,14 +38,19 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   const peer=new Emitter();peer.destroyed=false;peer.disconnected=true;peer.transport="relay";
   const random=()=>hex(webcrypto.getRandomValues(new Uint8Array(16)));
   const endpoint=host?"host":random();peer.id=host?room:endpoint;
-  const connections=new Map(),retired=new Set();let client,cipher,subscribed=false,rx=Promise.resolve(),tx=Promise.resolve(),incoming=0,queued=0,reliablePending=new Map(),ackSequence=0,epoch=0,connecting=false,connectTimer=null,closing=false,graceTimer=null,brokerFailure=null,ackTimer=null;
+  const connections=new Map(),retired=new Set(),pendingSnapshots=new Map();let client,cipher,subscribed=false,rx=Promise.resolve(),tx=Promise.resolve(),incoming=0,queued=0,reliablePending=new Map(),ackSequence=0,epoch=0,connecting=false,connectTimer=null,closing=false,graceTimer=null,brokerFailure=null,ackTimer=null;
   const destination=id=>cipher.topic+"/"+id;
   function notifyError(type){if(!peer.destroyed)peer.emit("error",{type});}
   function send(to,packet){
     const reliable=packet.kind!=="data"||["hello","welcome","reject","leave","room-closed"].includes(packet.data?.type);
-    if(!subscribed||!client?.connected||queued>=(host?(reliable?256:192):(reliable?128:96)))return false;
+    if(!subscribed||!client?.connected)return false;
+    const snapshot=host&&packet.kind==="data"&&packet.data?.type==="state"&&packet.data.sync==null&&Number.isSafeInteger(packet.data.state?.round)&&typeof packet.data.state.phase==="string";
+    const snapshotKey=snapshot?to+":"+packet.channel:null,previous=snapshot?pendingSnapshots.get(snapshotKey):null;
+    if(previous&&previous.packet.data.state.round===packet.data.state.round&&previous.packet.data.state.phase===packet.data.state.phase){previous.packet=packet;return true;}
+    if(!snapshot)pendingSnapshots.delete(to+":"+packet.channel);
+    if(queued>=(host?(reliable?256:192):(reliable?128:96)))return false;
     if(reliable&&reliablePending.size>=(host?128:64)){brokerFailure?.("relay-ack-backlog");return false;}
-    const generation=epoch,ackId=reliable?++ackSequence:null;queued++;
+    const generation=epoch,ackId=reliable?++ackSequence:null,slot={packet};queued++;if(snapshot)pendingSnapshots.set(snapshotKey,slot);
     if(reliable){reliablePending.set(ackId,ackClock.now());armAckWatch(generation);}
     const complete=error=>{
       if(generation!==epoch)return;
@@ -53,8 +58,9 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
       if(error)brokerFailure?.("relay-publish");
     };
     tx=tx.then(async()=>{
-      if(peer.destroyed||generation!==epoch||!subscribed||!client?.connected){complete();return;}
-      const topic=destination(to),payload=await cipher.seal(packet,topic);
+      if(snapshot&&pendingSnapshots.get(snapshotKey)===slot)pendingSnapshots.delete(snapshotKey);
+      if(peer.destroyed||generation!==epoch||!subscribed||!client?.connected||snapshot&&!connections.has(snapshotKey)){complete();return;}
+      const topic=destination(to),payload=await cipher.seal(slot.packet,topic);
       if(!peer.destroyed&&generation===epoch&&subscribed&&client?.connected)client.publish(topic,payload,{qos:reliable?1:0,retain:false},complete);
       else complete();
     }).catch(()=>{if(generation===epoch){complete();brokerFailure?.("relay-send");}}).finally(()=>{if(generation===epoch)queued--;});return true;
@@ -63,7 +69,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
     const c=new Emitter();c.peer=remote;c.transport="relay";c.open=false;c.channel=channel;c.tx=0;c.received=new Map();c.closed=false;c.stage="created";c.openAttempts=0;c.lastReceived="none";
     const key=remote+":"+channel;connections.set(key,c);
     c.send=data=>c.open&&!c.closed?send(remote,{kind:"data",from:endpoint,channel,seq:++c.tx,data}):false;
-    c.close=(remoteClose=false)=>{if(c.closed)return;c.closed=true;c.open=false;c.stage=remoteClose?"remote closed":"closed";if(c.openTimer)clearInterval(c.openTimer);connections.delete(key);retired.add(key);if(retired.size>256)retired.delete(retired.values().next().value);
+    c.close=(remoteClose=false)=>{if(c.closed)return;c.closed=true;c.open=false;c.stage=remoteClose?"remote closed":"closed";if(c.openTimer)clearInterval(c.openTimer);connections.delete(key);pendingSnapshots.delete(key);retired.add(key);if(retired.size>256)retired.delete(retired.values().next().value);
       if(!remoteClose)send(remote,{kind:"close",from:endpoint,channel,seq:++c.tx});c.emit("close");};
     c.activate=()=>{if(!c.closed&&!c.open){c.open=true;c.stage="channel open";if(c.openTimer)clearInterval(c.openTimer);c.emit("open");}};
     return c;
@@ -93,7 +99,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
   };
   function armAckWatch(generation){ackClock.clearTimeout(ackTimer);ackTimer=null;if(!reliablePending.size||closing)return;const oldest=reliablePending.values().next().value;ackTimer=ackClock.setTimeout(()=>{if(generation===epoch&&reliablePending.size)brokerFailure?.("relay-ack-timeout");},Math.max(0,20000-(ackClock.now()-oldest)));}
   function invalidate(){
-    epoch++;reliablePending.clear();queued=0;incoming=0;tx=Promise.resolve();rx=Promise.resolve();brokerFailure=null;ackClock.clearTimeout(ackTimer);ackTimer=null;subscribed=false;connecting=false;peer.disconnected=true;clearTimeout(connectTimer);connectTimer=null;
+    epoch++;pendingSnapshots.clear();reliablePending.clear();queued=0;incoming=0;tx=Promise.resolve();rx=Promise.resolve();brokerFailure=null;ackClock.clearTimeout(ackTimer);ackTimer=null;subscribed=false;connecting=false;peer.disconnected=true;clearTimeout(connectTimer);connectTimer=null;
     for(const c of [...connections.values()])c.close(true);
   }
   function openBroker(){

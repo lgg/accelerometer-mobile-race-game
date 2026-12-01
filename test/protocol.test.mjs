@@ -14,3 +14,5 @@ test('short codes preserve leading zeros and accept optional separators',()=>{as
 test('large room snapshot validates capacity, palette and immutable room size',()=>{
   const r=createRace({maxPlayers:16});for(let i=0;i<16;i++)r.add('id'+i,'');const state=r.snapshot(0);assert(validateState(state));assert(!validateState({...state,maxPlayers:8}));assert(!validateState({...state,maxPlayers:17}));assert(!validateState({...state,players:[...state.players,{...state.players[0],id:'extra'}]}));assert(!validateState({...state,players:state.players.map((p,i)=>i===15?{...p,color:state.players[0].color}:p)}));assert(!acceptState(state,{...state,maxPlayers:12}));
 });
+
+test('room rules cannot change across snapshots or rounds',()=>{const r=createRace({maxPlayers:16}),s=r.snapshot(0);assert(!acceptState(s,{...s,target:60,round:1}));assert(!acceptState(s,{...s,seconds:30}));assert(acceptState(s,{...s,round:1}));});
