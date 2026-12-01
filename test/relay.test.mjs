@@ -112,3 +112,26 @@ test('reordered reliable controls survive newer volatile data; duplicates do not
   assert(acceptRelayPacket(c,{kind:'data',seq:18,data:{type:'state',sync:'challenge'}}));
   assert(!acceptRelayPacket(c,{kind:'unknown',seq:99}));assert(!acceptRelayPacket(c,packet('move',0)));
 });
+
+test('reliable backlog forces a clean reconnect and does not grow without bound',async()=>{
+  const room='mr-r-'+'1'.repeat(32),clients=[];
+  class Client{
+    constructor(){this.handlers=new Map();this.connected=false;this.publishes=0;}
+    on(n,fn){if(!this.handlers.has(n))this.handlers.set(n,[]);this.handlers.get(n).push(fn);}
+    emit(n,...args){for(const fn of this.handlers.get(n)||[])fn(...args);}
+    subscribe(topic,opts,cb){this.topic=topic;cb(null,[{qos:1}]);}
+    publish(topic,payload,opts,callback){this.publishes++;for(const c of clients)if(c.connected&&c.topic===topic)c.emit('message',topic,payload);if(!this.blockAck)callback?.();}
+    end(){this.connected=false;this.emit('close');}
+  }
+  const mqtt={connect(){const client=new Client();clients.push(client);queueMicrotask(()=>{client.connected=true;client.emit('connect');});return client;}};
+  const host=createRelayPeer({room,host:true,mqtt,webcrypto}),phone=createRelayPeer({room,host:false,mqtt,webcrypto});
+  const wait=async predicate=>{const deadline=Date.now()+5000;while(!predicate()){if(Date.now()>deadline)throw Error('timed out');await new Promise(resolve=>setTimeout(resolve,10));}};
+  try{
+    await wait(()=>!host.disconnected&&!phone.disconnected);const c=phone.connect(room);await wait(()=>c.open);
+    const old=clients.find(c=>c.topic.endsWith('/'+phone.id));old.blockAck=true;
+    for(let i=0;i<64;i++)assert.equal(c.send({type:'hello',n:i}),true);
+    assert.equal(c.send({type:'hello',n:64}),false);assert(phone.disconnected);assert(!c.open);
+    phone.reconnect();await wait(()=>!phone.disconnected);assert.equal(clients.length,3);const next=phone.connect(room);await wait(()=>next.open);
+    assert(next.send({type:'hello',n:65}));
+  }finally{host.destroy();phone.destroy();}
+});
