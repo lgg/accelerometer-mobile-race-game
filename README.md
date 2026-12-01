@@ -1,119 +1,188 @@
-# Accelerometer Mobile Race Game
+<div align="center">
+  <img src="assets/icon.svg" width="80" height="80" alt="Motion Race logo">
 
-**Motion Race** — turn your smartphone into a race controller and compete with friends or bots.
+  <h1>Motion Race</h1>
 
-[Play online (after Pages is enabled)](https://lgg.github.io/accelerometer-mobile-race-game/)
+  <p><strong>Ready. Set. Shake.</strong></p>
 
-## Play
+  <p>Turn your smartphone into a motion controller.<br>Race against friends or bots, right in your browser.</p>
 
-- **Host a game:** open on a big screen, choose the finish score and time limit, share a QR code or room link with up to four players, then start the round.
-- **Join a game:** scan the QR code or paste the room code or invitation link on your phone. On phones, motion starts automatically if sensor data is available; grant access using the highlighted button only if prompted. Desktop players can use Boost or Space. Hold your device securely; gentle controlled movements are sufficient.
-- **Solo demo:** race against one to three bots using motion on phones or Boost/Space on desktop. No external service required.
-- Dark theme by default; switch to light anytime. Theme is stored locally.
+  <p>
+    <a href="https://lgg.github.io/accelerometer-mobile-race-game/"><img src="https://img.shields.io/badge/PLAY_NOW-78F3B4?style=for-the-badge&logo=googlechrome&logoColor=10291e" alt="Play now"></a>
+  </p>
 
-## Deploy to GitHub Pages
+  <p>
+    <a href="package.json"><img src="https://img.shields.io/github/package-json/v/lgg/accelerometer-mobile-race-game?color=78f3b4" alt="Version"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+    <img src="https://img.shields.io/badge/platform-browser-79b9ff" alt="Browser game">
+    <img src="https://img.shields.io/badge/players-1%E2%80%934-ffcf77" alt="1–4 racers">
+  </p>
 
-In [Settings → Pages](https://github.com/lgg/accelerometer-mobile-race-game/settings/pages), choose **Deploy from a branch**, **master**, **/ (root)**, then Save. No build, Node server, database, or custom CI workflow needed. Enable HTTPS.
+  <p>
+    <a href="#how-to-play">How to play</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#browser-support">Browser support</a> ·
+    <a href="#connection-help">Connection help</a> ·
+    <a href="#development">Development</a>
+  </p>
+</div>
 
-All local paths are relative to the project root. `.nojekyll` prevents Jekyll processing.
+---
 
-## Develop
+## What is Motion Race?
 
-```sh
+Motion Race is an open-source, accelerometer-powered party game. Put the race on a computer or another big screen, connect smartphones as controllers, and race by moving your phone. The more intense your controlled movement, the faster your racer advances.
+
+No accounts, installation or dedicated game server. Just open the website and play.
+
+## How to play
+
+| Host a game | Join a game | Try solo |
+| :--- | :--- | :--- |
+| Open the game on a big screen. | Open the game on your phone. | Open the game on any supported device. |
+| Select the finish score and time limit, then create a room. | Scan the QR code, enter the eight-digit room code or paste the invitation link. | Choose one to three bot opponents. |
+| Invite up to four racers and press **Start race**. | Grant motion access if prompted. Move your phone when the countdown ends. | Use motion on mobile, or **Boost** / **Space** on desktop. |
+
+**[Open the live game →](https://lgg.github.io/accelerometer-mobile-race-game/)**
+
+The host is a separate spectator screen, not an additional racer. A multiplayer round can start with one to four connected players.
+
+> Keep a firm grip on your phone. Gentle, controlled movement is enough; avoid violent shaking or swinging the device.
+
+## Features
+
+| | |
+| :--- | :--- |
+| **Motion-powered racing** | Continuous accelerometer input with time-based scoring, common gravity compensation and capped speed. |
+| **Live multiplayer** | Synchronized race tracks, countdown, scores, timer, winner announcements and rematches. |
+| **Easy invitations** | QR codes, shareable URLs and eight-digit room codes such as `5824 1937`. Separators are optional. |
+| **Flexible rounds** | Finish targets of 60, 100 or 150 points; time limits of 30, 45 or 60 seconds. |
+| **Racing legends** | Leave your nickname blank to receive a racing character or driver name, with automatic names kept distinct within a room. |
+| **Reconnect & resume** | Automatic retries, manual recovery, and a 60-second identity reservation for disconnected players. |
+| **Responsive interface** | Live Race above the controller on narrow screens, centered result banners, dark and light themes, accessible expandable diagnostics. |
+| **Feedback** | Sound, visual start/finish cues, vibration where the browser supports it, and best-effort screen wake lock. |
+| **Solo mode** | Race against bots without connecting to a multiplayer service. |
+
+## Browser support
+
+| Platform | Controls | Feedback |
+| :--- | :--- | :--- |
+| Android — Chrome and compatible browsers | DeviceMotion sensor | Sound, visual cues, vibration when available |
+| iOS / iPadOS — Safari | DeviceMotion sensor; permission may be required | Sound and visual cues; native switch haptics on supported versions |
+| Desktop — Chrome, Edge, Firefox, Safari | Boost button or Space | Sound and visual cues |
+
+These are target browsers, not an exhaustive compatibility certification. Device sensors and browser policies vary.
+
+- **Motion permission:** sensor readings are detected automatically. If none arrive, the game displays a highlighted **Enable motion** or retry action. Use HTTPS on mobile.
+- **Vibration:** iOS Safari does not provide the standard Vibration API. The native switch test checks direct system haptics only; it cannot trigger automatic race vibration. On Android, the vibration test reports whether the browser accepted the request, not whether the hardware physically vibrated.
+- **Scoring:** acceleration is integrated over elapsed time at a fixed 200 ms scoring cadence, up to four points per tick. The same algorithm is used on both mobile platforms; physical sensor sensitivity can still differ.
+- **Diagnostics:** expand **Motion diagnostics** to inspect the local sensor source, frequency, intensity and peak acceleration.
+
+## Connection help
+
+Multiplayer supports two transport modes. Select the mode when creating a room; invitations automatically identify the appropriate transport.
+
+| Mode | How it connects |
+| :--- | :--- |
+| **Compatibility room (default)** | Encrypted game messages over MQTT and secure WebSockets using the public EMQX test broker. Useful when direct WebRTC connections fail. |
+| **WebRTC** | PeerJS signaling and WebRTC data channels, with STUN and optional TURN relay configuration. Uncheck Compatibility room to use this mode. |
+
+The eight-digit code is resolved through a live MQTT request/reply lookup, even for WebRTC rooms. Long invitation links and QR codes bypass that lookup. No permanent room directory is stored by the application.
+
+<details>
+<summary><strong>Can't connect or reconnect?</strong></summary>
+
+- Keep the host tab open and visible, and refresh all devices to the same application version.
+- Try a fresh Compatibility room. If the short code is unavailable, use the invitation link or QR code instead.
+- In WebRTC mode, try **Automatic** or **Direct** on both devices, or configure a working custom TURN server. Relay-only mode requires custom TURN credentials.
+- Expand **Connection diagnostics** on the host and controller to inspect signaling, ICE, candidate types, channel status or relay registration.
+- If automatic attempts are exhausted, use **Retry connection** on the controller or **Restore room connection** on the host. A valid reservation preserves the player's identity and existing score; the race clock continues during interruptions.
+
+Public signaling, TURN, CDN and MQTT services have no availability guarantee. Network filters, browser suspension or a closed host tab may prevent recovery. Host migration is not supported.
+
+</details>
+
+<details>
+<summary><strong>Privacy and security</strong></summary>
+
+Motion data is processed locally. The game sends bounded score events rather than raw accelerometer readings. There are no accounts or application analytics.
+
+The host is authoritative for scores, rounds and player registration. Compatibility room game payloads use AES-GCM with a key derived from the full invitation ID; the MQTT topic is derived separately. The broker still sees connection metadata and may disrupt delivery. Short codes have 100 million possibilities and are not private credentials; anyone who obtains a valid invitation may join an open lobby. Observed code collisions require a link or QR instead.
+
+This is a casual demo, not a production matchmaking service or a cheat-proof competition. Do not share sensitive information through it.
+
+</details>
+
+## Development
+
+The application is plain HTML, CSS and JavaScript ES modules. No bundler, framework, database or custom backend is needed. PeerJS, MQTT.js and the QR generator are loaded on demand from jsDelivr.
+
+### Run locally
+
+Clone the repository and serve the project root:
+
+```bash
+git clone https://github.com/lgg/accelerometer-mobile-race-game.git
+cd accelerometer-mobile-race-game
 python3 -m http.server 8000
-# Open http://localhost:8000/
+```
+
+Open [localhost:8000](http://localhost:8000/). Python is only needed for this example static server; any static HTTP server works.
+
+Localhost is a secure context on the same device. For motion testing on a separate smartphone, use HTTPS rather than a plain HTTP LAN address.
+
+### Project structure
+
+| Path | Purpose |
+| :--- | :--- |
+| `index.html`, `style.css` | Responsive user interface and themes |
+| `src/app.mjs` | Game screens, controller lifecycle and invitations |
+| `src/engine.mjs` | Host-authoritative race rules and bots |
+| `src/motion.mjs` | Sensor processing, scoring and vibration support |
+| `src/protocol.mjs` | Invitation parsing and snapshot validation |
+| `src/network.mjs` | WebRTC lifecycle, ICE configuration and diagnostics |
+| `src/relay.mjs` | Encrypted MQTT transport and temporary room-code lookup |
+| `test/` | Automated unit and simulated integration tests |
+| `assets/` | Application artwork |
+
+### Testing
+
+Requires Node.js 20+; no npm dependencies need to be installed.
+
+```bash
 npm run check
 npm test
 ```
 
-Localhost is a secure context on the same device. For testing on a separate phone, use HTTPS (e.g. GitHub Pages); an ordinary HTTP LAN address may block motion sensors. Node 20+ is used only for tests.
+The tests cover race rules, sensor processing, invitations, protocol validation, reconnects, relay encryption, message ordering, and simulated browser interactions. They do not replace physical-device testing or live network checks.
 
-## Architecture
+<details>
+<summary><strong>Manual smoke-test checklist</strong></summary>
 
-- Vanilla HTML, CSS and JavaScript ES modules.
-- Host-authoritative game engine; per-player rate limit, round validation, bounded motion-weighted score increments, a three-second countdown, timeout, winner/tie detection, reconnect and rematches. Both peers monitor connection liveness; stale controllers are removed or marked offline.
-- PeerJS 1.5.5 with PeerServer Cloud for signaling; QR generation via qrcode-generator 1.4.4. Both are loaded on demand from jsDelivr with pinned versions. Solo does not load either.
-- Host assigns identity per connection; random invitation ID and reconnect token. The invitation is a capability: anyone with the link may join an open lobby. This is a casual party game, not a cheat-proof competition.
-- WebRTC transports game messages. No custom backend. Signaling and STUN/TURN availability are external dependencies; some networks may require a TURN relay. A host must stay open in the foreground. Public cloud availability is not guaranteed. A host disconnect is not migrated to another player. Browser suspension or a long network interruption can end a round; reconnect is best effort.
-- Sensors use native DeviceMotion, permission requests, gravity fallback, smoothed continuous acceleration intensity. Screen Wake Lock is best effort. Sensor values are processed locally; only bounded movement score events are transmitted.
-- iOS: WebKit supports native haptic feedback on direct interaction with an HTML switch since Safari 18. Programmatic switch-click workarounds were reportedly patched in iOS 26.5. The Feedback and Sound switches are actual native switch controls; no fake or guaranteed programmatic vibration on iOS. Android uses navigator.vibrate where available; audio and visual cues supplement start and finish. Audio requires user activation.
-- No analytics or accounts. CDN/signaling providers necessarily see connection metadata.
+- Open the site on desktop, Android and iPhone; verify both themes and narrow-screen layout.
+- Create a Compatibility room and a WebRTC room. Join through QR, link and short code; test capacity and late-join rejection.
+- Complete rounds in multiplayer and solo modes, including a tie, timeout and rematch. Check result banners, default names and desktop controls.
+- Verify mobile permission prompts, automatic sensor activation, stationary readings, comparable motion scoring and feedback on real devices.
+- Interrupt connectivity, switch networks, background and resume the browser. Confirm reconnection, preserved scores within the reservation period, and explicit leave / room restoration.
+- Test blocked services, invalid invitations and unavailable vibration. Check that errors and diagnostics are understandable.
 
-## Browser verification
+</details>
 
-Target: current Chrome/Edge, Firefox and Safari on desktop; Chrome on Android and Safari on iOS. See [manual test matrix](TESTING.md). Real-device motion, haptics, and multi-network connections still require validation.
+### Deploy
 
-References: [PeerServer Cloud](https://peerjs.com/server/cloud), [DeviceMotion permission](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent/requestPermission_static), [WebKit Safari 18](https://webkit.org/blog/15865/webkit-features-in-safari-18-0/), [iOS 26.5 haptics issue](https://github.com/flarum/framework/issues/4694).
+Fork the repository, open **Settings → Pages**, choose **Deploy from a branch**, select `master` (or your default branch) and `/ (root)`, then save. Enable HTTPS. All application paths are relative; `.nojekyll` enables direct static serving.
 
-MIT licensed. All artwork in this repository is original CSS/SVG; no old project assets are required.
+### Technologies
 
-## Connection troubleshooting
+[DeviceMotion](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent) · [PeerJS](https://peerjs.com/) · [MQTT.js](https://github.com/mqttjs/MQTT.js) · [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) · [Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API) · [Vibration API](https://developer.mozilla.org/en-US/docs/Web/API/Vibration_API)
 
-Room creation confirms only the signaling connection. The WebRTC channel is negotiated separately. Version 1.0.2 waits up to 45 seconds for ICE/DTLS and another 10 seconds for registration, exposes connection diagnostics on both screens, and stops after three consecutive failed attempts.
+## License
 
-- First try Automatic on both devices on the same Wi-Fi, with VPN/proxy disabled if practical. Keep the host tab open.
-- If that fails, try Direct on both devices (omits PeerJS TURN servers, retains Google and Cloudflare STUN). Create a fresh room.
-- For restrictive networks, configure a TURN server with valid credentials on both devices. Relay-only requires a custom TURN entry. No credentials are committed or saved to browser storage. TURN over TLS/TCP 443 may help networks blocking UDP.
-- Expand Connection diagnostics on both devices: the status contains ICE/signaling states, data channel state, candidate types and error codes, not IP addresses. A room with no incoming offer indicates signaling trouble; a channel stuck in checking with no relay candidate indicates possible NAT/firewall/relay failure.
-- Public PeerJS signaling and TURN availability are not guaranteed. No additional backend is required for normal operation, but reliable connectivity across every network cannot be guaranteed without working TURN.
+[MIT](LICENSE) © lgg. Contributions, bug reports and suggestions are welcome through [GitHub Issues](https://github.com/lgg/accelerometer-mobile-race-game/issues).
 
-### Experimental compatibility rooms
+---
 
-When WebRTC is blocked, select **Compatibility room (recommended for demo)** on the host setup screen and create a new room. Scan the new QR code; the `mr-r-` invitation automatically selects the alternative transport. This is for testing the demo with a public EMQX MQTT test broker over secure WebSockets (port 8084), not production use. MQTT.js is loaded on demand, pinned to 5.15.1. All game payloads are AES-GCM encrypted with a key derived from the high-entropy invitation; the room topic uses a separate hash. The broker still sees metadata and can interrupt or replay traffic; invited participants share the room secret and are trusted for casual play. Never share sensitive information. Availability, latency and network access are not guaranteed. Normal WebRTC and solo modes remain available without this service.
-
-## v1.0.4
-
-Compatibility rooms are selected by default after real-device WebRTC failures; uncheck the option to try WebRTC. The public broker is still experimental. Control messages use MQTT QoS 1; open and registration retry until accepted, and snapshots include the player's assigned ID. State updates are throttled to reduce traffic. Mobile devices have motion-only gameplay: the intensity meter is instantaneous movement feedback, not a charge bar; sustained motion scores repeatedly without returning to rest. Stronger movement earns up to four points per interval, with a safe cap. Keep a firm grip and avoid violent movements. Desktop Boost/Space remains available. Create new rooms with all devices on the same version.
-
-## v1.0.6 network lifecycle
-
-Registration is confirmed in both directions before the host marks a player online. Unconfirmed connections cannot score or start a race. A lost connection reserves the player's identity for 60 seconds; the host clock keeps running during a temporary outage. A fresh MQTT client is created after broker failure so stale queued controls cannot leak into a new connection. Retry budgets reset only after stable connectivity. The demo still relies on an external public broker or working WebRTC ICE/TURN; live network availability is not guaranteed.
- Protocol version 2 rejects outdated clients and superseded connection attempts.
-
-Explicit Leave releases the slot immediately when the leave control is delivered; accidental disconnects use the 60-second grace period. A host closing the room notifies controllers. Relay shutdown flushes pending control messages for up to 1.5 seconds; page closure or a total network failure may prevent delivery.
-
-## v1.0.7
-
-Transient initial signaling/broker failures retry within a bounded 65-second startup window. Returning to the foreground or recovering network connectivity requires a fresh host state before movement is enabled. Host snapshots carry a monotonically increasing revision (protocol v3). Relay message types have independent duplicate/reordering guards so late reliable controls are not discarded by newer volatile messages. MQTT outgoing queues and pending QoS 1 messages are bounded. All devices must use v1.0.7 or later with protocol v3 in a new room.
-
-Foreground resynchronization uses a fresh random challenge echoed by the host. A queued snapshot alone cannot re-enable movement after resuming.
-
-## v1.0.8
-
-Explicit offline events stop channel retry budgets until the browser comes online, then establish a fresh channel. Registration heartbeats include the assigned player ID (protocol v4). Unconfirmed new lobby reservations are removed when the channel closes. The relay watchdog measures the age of the oldest unacknowledged reliable packet, and encryption/decryption queues are isolated by broker connection generation. Use fresh rooms and the same version on every device.
-
-The reliable acknowledgement watchdog uses a monotonic clock. A later successful acknowledgement cannot extend the oldest outstanding packet's deadline.
-
-## v1.0.9
-
-WebRTC signaling now has a PeerJS lifecycle adapter: no new data connection before the signaling open event, a bounded signaling attempt, recreation of a destroyed peer after transient startup failure, and preservation of established channels when PeerJS disconnects from signaling. Retired relay channels explicitly reject late open retries, and synchronous connection failures cannot leak retry intervals. Wire protocol v4 is unchanged. Compatibility mode remains the default; public network dependencies are not guaranteed.
-
-## v1.0.10
-
-After automatic connection retries are exhausted, Retry connection creates a new transport for the same room and retains the player token and monotonically increasing attempt number. A still-valid host reservation preserves identity/score; after expiration the player may only rejoin in the lobby. Old transport callbacks cannot change the active controller. Host rematches retain still-reserved offline players (with reset scores). Explicit rejection remains terminal. No protocol change.
-
-Initial signaling failure is also recoverable from the same controller screen. Offline hosts cannot start a new round from stale online-player counts.
-
-## v1.0.11
-
-Hosts can explicitly restore the same room after signaling retry exhaustion or a destroyed signaling peer, without resetting the race or changing the QR code. Existing valid reservations remain subject to the 60-second expiration. Explicit diagnostic listener disposal covers PeerJS channels closed before their open event. No protocol change.
-
-## v1.0.12 — motion and feedback
-
-Live Race stays first on narrow screens. Motion starts by listening for sensor readings; only when readings are unavailable is a highlighted permission/retry action shown. Motion scoring integrates acceleration over elapsed time with a fixed 200 ms scoring cadence, a shared gravity-removal path, lower noise threshold, and no per-OS multiplier. Maximum 4 points per tick; delayed/stale readings cannot generate a backlog. Motion diagnostics expose sensor source, observed event frequency, level and peak locally. Start/finish vibration on supported browsers is longer, with a manual test and browser return status; iOS still has no programmatic Vibration API. Physical vibration and cross-device sensor calibration require real device testing. See [Vibration API](https://www.w3.org/TR/vibration/), [DeviceMotion](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent), [iOS 26.5 switch workaround](https://github.com/flarum/framework/issues/4694).
-
-The sensor peak diagnostic is the unclamped estimated acceleration, whereas displayed intensity and scoring are capped. This permits comparing real phones without altering competitive sensitivity. Motion permission is not requested when valid readings arrive, even on browsers exposing requestPermission().
-
-## v1.0.13
-
-Hosts display a random eight-digit code in two groups of four. Players can type digits without separators, or paste the full invitation. A temporary MQTT request/reply directory resolves short codes to full room IDs for either transport; no retained mappings or extra backend. It is best effort, and duplicate active codes detected during lookup require QR/link instead. Short codes have only 100 million possibilities and are not private credentials; the full link retains its random 128-bit identifier. The existing game protocol and scoring are unchanged. All expandable panels share a responsive native disclosure style. Mobile vibration test is visible even if unsupported and reports actual API availability (not physical haptic success).
-
-A direct native switch haptic test is shown on unsupported iOS browsers. It is not a workaround for automatic race vibration. The directory uses a domain-separated key and never retains broker records.
-
-## v1.0.14
-
-A separate result banner above Live Race shows the player's victory, defeat or a neutral no-winner result; the host sees the winner. The banner disappears on a new round. Empty or whitespace-only nicknames receive a randomly chosen racing character or driver name, excluding names already used in the room. Explicit nicknames are preserved. Reconnecting players retain their assigned identity. No wire protocol, motion or transport changes.
-
-## v1.0.15
-
-Center the icon, heading and message in all race result banners on mobile and desktop. No gameplay or networking changes.
+<div align="center">
+  <strong>See you at the finish line. 🏁</strong><br>
+  <a href="https://lgg.github.io/accelerometer-mobile-race-game/">Play Motion Race</a>
+</div>
