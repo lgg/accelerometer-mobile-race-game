@@ -339,3 +339,11 @@ test('direct WebRTC explicit leave frees capacity and host close reaches remaini
   host.go('home');clock.advance(400);assert([...phones.slice(1),replacement].every(p=>p.get('connection-status').textContent.includes('Host closed the room')));
   phones.slice(1).forEach(p=>p.go('home'));replacement.go('home');clock.advance(400);assert.equal(clock.count,0);
 });
+
+test('synchronous channel close during foreground challenge cannot leave an obsolete resume timer',async()=>{
+  const s=await setup(),phone=await join(s,false);let once=true;
+  s.transport.rules.closeOnSend=(side,m)=>{if(once&&side==='phone'&&m.type==='heartbeat'&&m.sync){once=false;return true;}return false;};
+  phone.document.visibilityState='hidden';phone.listeners.get('visibilitychange')();phone.document.visibilityState='visible';phone.listeners.get('visibilitychange')();
+  s.clock.advance(8000);assert(!once);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  const attempts=s.transport.pairs.length;s.clock.advance(10000);assert.equal(s.transport.pairs.length,attempts);phone.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});

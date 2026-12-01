@@ -256,3 +256,20 @@ test('blocked MQTT volatile write callbacks cannot accumulate an unlimited queue
     await waitDirectory(()=>received.some(m=>m.revision===99));assert(!host.disconnected);
   }finally{host.destroy();phone.destroy();}
 });
+
+test('uncompleted volatile MQTT writes time out and recover even when control messages succeed',async()=>{
+  const mqtt=directoryBroker(),room='mr-r-'+'7'.repeat(32);let time=0,timerId=0;const timers=new Map();
+  const ackClock={now:()=>time,setTimeout(fn,delay){timers.set(++timerId,{fn,at:time+delay});return timerId;},clearTimeout(id){timers.delete(id);}};
+  const advance=ms=>{time+=ms;for(const [id,t] of [...timers])if(t.at<=time){timers.delete(id);t.fn();}};
+  const host=createRelayPeer({room,host:true,mqtt,webcrypto,ackClock}),phone=createRelayPeer({room,host:false,mqtt,webcrypto,ackClock});
+  let hostConn;const received=[];host.on('connection',c=>{hostConn=c;});
+  try{
+    await waitDirectory(()=>!host.disconnected&&!phone.disconnected);const c=phone.connect(room);c.on('data',m=>received.push(m));await waitDirectory(()=>c.open&&hostConn?.open&&timers.size===0);
+    const brokerHost=mqtt.clients.find(x=>[...x.topics].some(t=>t.endsWith('/host'))),original=brokerHost.publish.bind(brokerHost);
+    brokerHost.publish=(topic,payload,opts,cb)=>original(topic,payload,opts,opts.qos===0?undefined:cb);
+    assert(hostConn.send({type:'state',revision:1,state:{round:1,phase:'running'}}));await waitDirectory(()=>received.some(m=>m.revision===1));
+    advance(10000);assert(hostConn.send({type:'welcome',revision:2}));await waitDirectory(()=>received.some(m=>m.revision===2));
+    advance(9999);assert(!host.disconnected);advance(1);assert(host.disconnected);assert(!hostConn.open);
+    host.reconnect();await waitDirectory(()=>!host.disconnected);assert(mqtt.clients.every(c=>c!==brokerHost||!c.connected));
+  }finally{host.destroy();phone.destroy();}assert.equal(timers.size,0);
+});
