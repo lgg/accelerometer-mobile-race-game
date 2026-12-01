@@ -159,3 +159,37 @@ test('oldest unacknowledged packet times out despite newer acknowledgements',asy
     phone.reconnect();await wait(()=>!phone.disconnected);const next=phone.connect(room);await wait(()=>next.open);assert(next.send({type:'hello',n:3}));
   }finally{host.destroy();phone.destroy();}
 });
+
+import {startRoomDirectory,lookupRoomCode} from '../src/relay.mjs';
+function directoryBroker(){
+  const clients=[];let dropped=0;const rules={drop:()=>false};
+  class Client{
+    constructor(){this.connected=false;this.handlers=new Map();this.topics=new Set();clients.push(this);}
+    on(n,fn){if(!this.handlers.has(n))this.handlers.set(n,[]);this.handlers.get(n).push(fn);}
+    emit(n,...args){for(const f of this.handlers.get(n)||[])f(...args);}
+    subscribe(topic,opts,cb){this.topics.add(topic);cb(null,[{qos:1}]);}
+    publish(topic,payload,opts,cb){assert.equal(opts.retain,false);if(rules.drop(topic)){dropped++;return;}for(const c of clients)if(c.connected&&c.topics.has(topic))c.emit('message',topic,payload);cb?.();}
+    end(){this.connected=false;this.topics.clear();this.emit('close');}
+  }
+  return {clients,rules,get dropped(){return dropped;},connect(){const c=new Client();queueMicrotask(()=>{c.connected=true;c.emit('connect');});return c;}};
+}
+async function waitDirectory(predicate){const end=Date.now()+3000;while(!predicate()){if(Date.now()>end)throw Error('directory timed out');await new Promise(r=>setTimeout(r,10));}}
+test('live directory resolves short code to long ID, retries lost reply and unregisters on exit',async()=>{
+  const mqtt=directoryBroker(),room='mr-r-'+'a'.repeat(32);let ready=false;
+  const stop=startRoomDirectory({code:'00123456',room,mqtt,webcrypto,onStatus:s=>ready=s==='ready'});
+  try{await waitDirectory(()=>ready);let first=true;mqtt.rules.drop=topic=>{if(first&&topic.includes('/directory-reply/')){first=false;return true;}return false;};
+    const lookup=lookupRoomCode({code:'00123456',mqtt,webcrypto,timeout:4000});assert.equal(await lookup.promise,room);assert.equal(mqtt.dropped,1);
+    stop();const expired=lookupRoomCode({code:'00123456',mqtt,webcrypto,timeout:100});let failed=false;try{await expired.promise;}catch(e){failed=e.message.includes('not found');}assert(failed);assert(mqtt.clients.every(c=>!c.connected));
+  }finally{stop();}
+});
+test('directory refuses observed collisions and accepts direct WebRTC room IDs',async()=>{
+  const mqtt=directoryBroker();let a=false,b=false;const room='mr-'+'b'.repeat(32);
+  const stopA=startRoomDirectory({code:'12345678',room,mqtt,webcrypto,onStatus:s=>a=s==='ready'}),stopB=startRoomDirectory({code:'12345678',room:'mr-r-'+'c'.repeat(32),mqtt,webcrypto,onStatus:s=>b=s==='ready'});
+  try{await waitDirectory(()=>a&&b);const collision=lookupRoomCode({code:'12345678',mqtt,webcrypto,timeout:4000});let failed=false;try{await collision.promise;}catch(e){failed=e.message.includes('More than one');}assert(failed);stopB();const lookup=lookupRoomCode({code:'12345678',mqtt,webcrypto,timeout:4000});assert.equal(await lookup.promise,room);
+  }finally{stopA();stopB();}
+});
+test('directory cancellation and inactive host never leave a lookup client alive',async()=>{
+  const mqtt=directoryBroker();let ready=false;const stop=startRoomDirectory({code:'87654321',room:'mr-r-'+'d'.repeat(32),mqtt,webcrypto,isAvailable:()=>false,onStatus:s=>ready=s==='ready'});
+  try{await waitDirectory(()=>ready);const lookup=lookupRoomCode({code:'87654321',mqtt,webcrypto,timeout:4000});const outcome=lookup.promise.then(()=>false,e=>e.message.includes('cancelled'));lookup.cancel();assert(await outcome);const absent=lookupRoomCode({code:'87654321',mqtt,webcrypto,timeout:100});let failed=false;try{await absent.promise;}catch(e){failed=e.message.includes('not found');}assert(failed);
+  }finally{stop();}assert(mqtt.clients.every(c=>!c.connected));
+});

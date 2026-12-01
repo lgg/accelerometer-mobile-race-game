@@ -125,7 +125,7 @@ export function createRelayPeer({room,host,mqtt,webcrypto=globalThis.crypto,url=
 }
 
 const directoryCode=/^\d{8}$/,directoryRoom=/^mr-(?:r-)?[a-f0-9]{32}$/;
-async function directoryCipher(code,webcrypto){if(!directoryCode.test(code))throw Error("Invalid short code");return makeRoomCipher("mr-r-"+code.padStart(32,"0"),webcrypto);}
+async function directoryCipher(code,webcrypto){if(!directoryCode.test(code))throw Error("Invalid short code");const digest=hex(await webcrypto.subtle.digest("SHA-256",new TextEncoder().encode("motionrace:directory:v1:"+code)));return makeRoomCipher("mr-r-"+digest.slice(0,32),webcrypto);}
 const directoryOptions=id=>({clientId:"mrd-"+id,clean:true,keepalive:20,reconnectPeriod:3000,connectTimeout:10000,protocolVersion:4,queueQoSZero:false,resubscribe:false});
 // Live request/reply only. Short codes are convenience capabilities, not private 128-bit invitations.
 export function startRoomDirectory({code,room,mqtt,webcrypto=globalThis.crypto,url=RELAY_URL,onStatus=()=>{},isAvailable=()=>true}){
@@ -138,7 +138,7 @@ export function startRoomDirectory({code,room,mqtt,webcrypto=globalThis.crypto,u
     cipher=await directoryCipher(code,webcrypto);if(closed)return;
     const topic=cipher.topic+"/directory-request";
     client=mqtt.connect(url,directoryOptions(hex(webcrypto.getRandomValues(new Uint8Array(12)))));
-    client.on("connect",()=>{const gen=++epoch;ready=false;try{client.subscribe(topic,{qos:1},(err,granted)=>{if(closed||epoch!==gen)return;ready=!err&&Boolean(granted?.length)&&granted.every(g=>g.qos!==128);status(ready?"ready":"unavailable");});}catch{status("unavailable");}});
+    client.on("connect",()=>{const gen=++epoch;ready=false;try{client.subscribe(topic,{qos:1},(err,granted)=>{if(closed||epoch!==gen||!client.connected)return;ready=!err&&Boolean(granted?.length)&&granted.every(g=>g.qos!==128);status(ready?"ready":"unavailable");});}catch{status("unavailable");}});
     const lost=()=>{epoch++;ready=false;status("unavailable");};client.on("close",lost);client.on("error",lost);
     client.on("message",(incoming,payload)=>{
       if(closed||!ready||!isAvailable()||incoming!==topic||!payload||payload.length>64||busy>=8)return;

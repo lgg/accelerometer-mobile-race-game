@@ -14,3 +14,5 @@
 .network-options>summary:hover{color:var(--ink);background:var(--raised)}.network-options>summary:focus-visible{outline:2px solid var(--blue);outline-offset:-3px;border-radius:10px}
 .network-options[open]{padding-bottom:12px}.network-options>label,.network-options>p{margin-inline:12px}.network-options>input:not([type=checkbox]),.network-options>select{width:calc(100% - 24px);margin-inline:12px}.network-options>.note{margin-top:12px}
 #short-code{font-size:clamp(23px,5vw,36px);font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:.11em;text-align:center;color:var(--accent);padding:12px 6px}#code-status{margin-top:9px}
+
+.native-haptic-test{border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-top:12px;background:var(--bg);text-align:left}.native-haptic-test label{margin:0;display:flex;align-items:center;gap:8px}.native-haptic-test .note{margin-top:5px}
