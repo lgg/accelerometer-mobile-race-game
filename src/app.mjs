@@ -37,7 +37,7 @@ function boot(){
   function stopSession(){
     generation++;
     const s=session;session=null;if(!s)return;
-    s.closed=true;clearInterval(s.loop);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.sensorTimer);clearTimeout(s.reconnectSignal);
+    s.closed=true;clearInterval(s.loop);clearInterval(s.watchdog);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.sensorTimer);clearTimeout(s.reconnectSignal);
     if(s.motionHandler)window.removeEventListener("devicemotion",s.motionHandler);
     if(s.wake)Promise.resolve(s.wake.release()).catch(()=>{});
     for(const c of s.connections||[])try{c.close();}catch{}
@@ -118,8 +118,8 @@ function boot(){
         if(state.phase==="running"){s.filter.reset();signal("start");}
         if(state.phase==="finished")signal("finish");
       }
-      syncWake(s);
     }
+    syncWake(s);
   }
   function publish(s){
     if(!active(s)||!s.race)return;
@@ -138,16 +138,16 @@ function boot(){
     event.preventDefault();audioUnlock();pulse(session);
   });
   async function syncWake(s){
-    const wanted=active(s)&&s.mode!=="host"&&s.state&&["countdown","running"].includes(s.state.phase)&&document.visibilityState==="visible";
+    const wanted=active(s)&&s.state&&["countdown","running"].includes(s.state.phase)&&(s.mode!=="join"||s.ready)&&document.visibilityState==="visible";
     if(!wanted){if(s.wake){const w=s.wake;s.wake=null;try{await w.release();}catch{}}return;}
     if(!navigator.wakeLock||s.wake||s.wakePending||s.wakeDenied)return;
     s.wakePending=true;try{
       const lock=await navigator.wakeLock.request("screen");
-      if(!active(s)||!["running","countdown"].includes(s.state?.phase)||document.visibilityState!=="visible"){await lock.release();return;}
+      if(!active(s)||!["running","countdown"].includes(s.state?.phase)||(s.mode==="join"&&!s.ready)||document.visibilityState!=="visible"){await lock.release();return;}
       s.wake=lock;lock.addEventListener("release",()=>{if(s.wake===lock)s.wake=null;});
     }catch{s.wakeDenied=true;}finally{s.wakePending=false;}
   }
-  document.addEventListener("visibilitychange",()=>{if(session){session.wakeDenied=false;syncWake(session);}});
+  document.addEventListener("visibilitychange",()=>{if(session){session.wakeDenied=false;if(session.ready)session.lastStateAt=now();syncWake(session);}});
   $("motion").onclick=async()=>{
     const s=session;if(!s||s.mode==="host")return;audioUnlock();
     if(s.motionHandler){window.removeEventListener("devicemotion",s.motionHandler);s.motionHandler=null;clearTimeout(s.sensorTimer);$("motion").textContent="Enable motion";$("motion-status").textContent="Motion off. Use Boost instead.";$("meter").style.width="0%";return;}
@@ -260,7 +260,7 @@ function boot(){
       const c=s.conn=s.peer.connect(room,{reliable:true,serialization:"json"});s.connections.add(c);
       const current=()=>active(s)&&s.conn===c;
       function lost(reason){
-        if(!current())return;clearTimeout(s.connectTimeout);s.ready=false;s.conn=null;s.connections.delete(c);
+        if(!current())return;clearTimeout(s.connectTimeout);s.ready=false;s.conn=null;s.connections.delete(c);syncWake(s);
         try{c.close();}catch{}
         $("boost").disabled=true;$("controller-title").textContent="Connection lost";$("motion-status").textContent=reason;
         if(s.rejected)return;
@@ -273,16 +273,17 @@ function boot(){
         if(!current()||!msg||typeof msg!=="object")return;
         if(msg.type==="reject"){s.rejected=true;lost(String(msg.reason||"Host rejected connection").slice(0,180));return;}
         if(msg.type==="welcome"&&validToken(msg.id)){
-          clearTimeout(s.connectTimeout);s.ready=true;s.attempt=0;s.playerId=msg.id;
+          clearTimeout(s.connectTimeout);s.ready=true;s.attempt=0;s.playerId=msg.id;s.lastStateAt=now();
           $("motion-status").textContent=s.motionHandler?"Motion enabled. Use gentle movements.":"Connected! Enable motion or use Boost.";return;
         }
-        if(msg.type==="state"&&s.ready)render(s,msg.state);
+        if(msg.type==="state"&&s.ready&&validateState(msg.state)){s.lastStateAt=now();render(s,msg.state);}
       });
       c.on("close",()=>lost("Connection lost. Reconnecting…"));c.on("error",()=>lost("Connection error. Reconnecting…"));
       s.loseConnection=lost;
     }
+    s.watchdog=setInterval(()=>{if(active(s)&&s.ready&&document.visibilityState==="visible"&&now()-s.lastStateAt>15000)s.loseConnection?.("Host stopped responding. Reconnecting…");},3000);
     s.connectTimeout=setTimeout(()=>{if(active(s)&&!s.conn)failSetup(s,"Signaling service unavailable. Please try again.");},18000);
-    s.peer.on("open",()=>{if(!active(s))return;clearTimeout(s.connectTimeout);if(!s.conn&&!s.rejected)connect();});
+    s.peer.on("open",()=>{if(!active(s))return;if(!s.conn&&!s.rejected){clearTimeout(s.connectTimeout);connect();}});
     s.peer.on("disconnected",()=>{if(active(s))retrySignal(s);});
     s.peer.on("error",error=>{
       if(!active(s))return;
