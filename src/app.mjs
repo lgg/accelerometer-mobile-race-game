@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.1.3';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.3';
-import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.3';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.3';
-import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.3';
+import {createRace} from './engine.mjs?v=1.1.4';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.1.4';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode, ROOM_SIZES, DEFAULT_ROOM_SIZE} from './protocol.mjs?v=1.1.4';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.1.4';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.1.4';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -176,8 +176,9 @@ function boot(){
   }
   function revalidate(s){
     if(!active(s)||s.rejected||s.exhausted||s.offline)return;
-    if(s.mode==="host"){renderCodeStatus(s);s.hostResumeUntil=now()+RESUME_TIMEOUT;if(s.race)publish(s);if(s.peer?.destroyed&&s.race){hostUnavailable(s,"Signaling stopped. Retry to restore the same room.");return;}if(s.peer?.disconnected)retrySignal(s);else if(s.race&&s.peer&&!s.peer.destroyed)$("network-status").textContent=s.compat?"Room online · encrypted experimental WebSocket relay.":"Room online · direct WebRTC connection when possible.";return;}
+    if(s.mode==="host"){renderCodeStatus(s);s.hostResumeUntil=now()+RESUME_TIMEOUT;if(s.race&&!s.directoryStop&&!s.directoryStarting&&!s.peer?.disconnected&&!s.peer?.destroyed)advertiseRoom(s);if(s.race)publish(s);if(s.peer?.destroyed&&s.race){hostUnavailable(s,"Signaling stopped. Retry to restore the same room.");return;}if(s.peer?.disconnected)retrySignal(s);else if(s.race&&s.peer&&!s.peer.destroyed)$("network-status").textContent=s.compat?"Room online · encrypted experimental WebSocket relay.":"Room online · direct WebRTC connection when possible.";return;}
     if(s.mode!=="join")return;
+    if(s.peer?.destroyed){finishJoin(s,"Connection service stopped. Retry the same room.");return;}
     if(s.peer?.disconnected)retrySignal(s);
     if(!s.conn){s.reconnectNow?.();return;}
     if(!s.ready)return;
@@ -236,7 +237,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.3");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.1.4");
     $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
@@ -260,13 +261,13 @@ function boot(){
   }
   function hostConnection(s,c){
     if(!active(s)||s.connections.size>=(s.hostOptions?.maxPlayers||DEFAULT_ROOM_SIZE)*3){try{c.close();}catch{}return;}
-    s.connections.add(c);let rec=null,closedFlag=false,rejecting=false;
+    s.connections.add(c);let rec=null,closedFlag=false,rejecting=false,opened=false;
     const report=message=>{if(active(s))$("host-diagnostics").textContent=message;};
     const diagnostic=monitorConnection(c,report);s.diagnostics.set(c,diagnostic);
     function armHandshake(ms){clearHandshake();s.handshakes.set(c,setTimeout(()=>{if(!rec?.confirmed){report("Incoming registration timed out · "+diagnostic());terminate();}},ms));}
     armHandshake(CONNECT_TIMEOUT+5000);
-    c.on("open",()=>{if(!closedFlag&&!rec?.confirmed){report("Data channel open · awaiting registration");armHandshake(REGISTER_TIMEOUT);}});
-    if(c.open)armHandshake(REGISTER_TIMEOUT);
+    const openedChannel=()=>{if(opened||closedFlag||rejecting||rec)return;opened=true;report("Data channel open · awaiting registration");armHandshake(REGISTER_TIMEOUT);};
+    c.on("open",openedChannel);if(c.open)openedChannel();
     function clearHandshake(){clearTimeout(s.handshakes.get(c));s.handshakes.delete(c);}
     function closed(){
       if(closedFlag)return;closedFlag=true;diagnostic.dispose?.();s.diagnostics.delete(c);clearHandshake();s.connections.delete(c);
@@ -390,6 +391,7 @@ function boot(){
       function lost(reason){
         if(!current())return;clearTimeout(s.connectTimeout);clearTimeout(s.resumeTimer);clearInterval(s.helloTimer);s.awaitingFresh=false;s.syncToken=null;s.ready=false;s.pendingId=null;s.canMove=false;s.connectedAt=null;s.conn=null;s.connections.delete(c);syncWake(s);
         const lastDiagnostic=diagnostic();diagnostic.dispose?.();s.diagnostics.delete(c);try{c.close();}catch{}
+        if(!currentPeer())return;
         $("boost").disabled=true;$("controller-title").textContent="Connection lost";$("connection-status").textContent=reason;$("join-diagnostics").textContent=reason+" · "+lastDiagnostic;
         if(s.rejected||s.exhausted){finishJoin(s,reason,{retry:false});return;}
         if(s.signalPaused){s.signalPaused=false;s.signalAttempts=0;retrySignal(s);}
@@ -409,7 +411,7 @@ function boot(){
           if(s.ready&&registration.confirmed&&s.awaitingFresh&&msg.sync===s.syncToken&&msg.revision<=s.receivedRevision){s.awaitingFresh=false;s.syncToken=null;clearTimeout(s.resumeTimer);s.lastStateAt=now();if(!s.offline)$("connection-status").textContent="Connected to host";if(s.state)render(s,s.state);return;}
           if(msg.revision<=s.receivedRevision)return;
           if(!s.ready){if(s.state&&(msg.state.maxPlayers!==s.state.maxPlayers||msg.state.target!==s.state.target||msg.state.seconds!==s.state.seconds)){s.rejected=true;lost("Room settings changed. Join a new room.");return;}s.receivedRevision=msg.revision;s.pendingId=registration.id;if(!registration.confirmed){$("connection-status").textContent="Player registered · confirming connection…";safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});return;}s.state=null;s.playerId=registration.id;s.ready=true;clearInterval(s.helloTimer);clearTimeout(s.connectTimeout);safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}
-          if(!current()||!registration.confirmed)return;
+          if(!current()||!registration.confirmed||msg.revision<s.receivedRevision)return;
           if(!acceptState(s.state,msg.state))return;
           if(!s.name)s.name=msg.state.players.find(p=>p.id===s.playerId)?.name||"";
           s.receivedRevision=msg.revision;s.lastStateAt=now();if(s.awaitingFresh&&msg.sync===s.syncToken){s.awaitingFresh=false;s.syncToken=null;clearTimeout(s.resumeTimer);}if(s.connectedAt==null)s.connectedAt=now();

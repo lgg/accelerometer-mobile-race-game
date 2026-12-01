@@ -98,7 +98,7 @@ The eight-digit code is resolved through a live MQTT request/reply lookup, even 
 - Try a fresh Compatibility room. If the short code is unavailable, use the invitation link or QR code instead.
 - In WebRTC mode, try **Automatic** or **Direct** on both devices, or configure a working custom TURN server. Relay-only mode requires custom TURN credentials.
 - Expand **Connection diagnostics** on the host and controller to inspect signaling, ICE, candidate types, channel status or relay registration.
-- If automatic attempts are exhausted, use **Retry connection** on the controller or **Restore room connection** on the host. A valid reservation preserves the player's identity and existing score, including across a rematch while reconnection is pending (scores reset for a new round); the race clock continues during interruptions.
+- If automatic attempts are exhausted or signaling terminates while offline, use **Retry connection** on the controller or **Restore room connection** on the host. A valid reservation preserves the player's identity and existing score, including across a rematch while reconnection is pending (scores reset for a new round); the race clock continues during interruptions.
 
 Public signaling, TURN, CDN and MQTT services have no availability guarantee. Network filters, browser suspension or a closed host tab may prevent recovery. Host migration is not supported.
 

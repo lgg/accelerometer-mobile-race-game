@@ -363,3 +363,28 @@ test('pending registrations receive welcome retries but no periodic state traffi
   c.send({type:'heartbeat',id:received.find(m=>m.type==='welcome').id});s.clock.advance(1500);assert(received.some(m=>m.type==='state'));assert(s.host.get('race-status').textContent.includes('2 players'));
   peer.destroy();phone.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
 });
+
+test('fatal signaling while offline exposes same-room retry when network returns',async()=>{
+  const s=await setup(4),phone=await join(s,false);const original=s.host.get('lanes').children[0];
+  phone.listeners.get('offline')();const old=s.transport.peers[1];old.destroy();old.emit('error',{type:'invalid-key'});s.clock.advance(1000);
+  phone.listeners.get('online')();assert(!phone.get('retry-connection').hidden);assert(phone.get('connection-status').textContent.includes('service stopped'));
+  phone.get('retry-connection').onclick();s.clock.advance(5000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert.equal(s.host.get('lanes').children[0],original);
+  phone.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
+test('newer state delivered inside confirmation heartbeat cannot be overwritten by older welcome',async()=>{
+  const s=await setup(4);let confirmed=null,injected=false,beats=0;
+  s.transport.rules.drop=(side,m)=>{if(side==='host'&&m.type==='welcome'&&m.state.players.some(p=>p.id===m.id&&p.connected))confirmed=m;return false;};
+  s.transport.rules.closeOnSend=(side,m)=>{
+    if(side==='phone'&&m.type==='heartbeat'&&++beats===2&&confirmed){
+      injected=true;const state={...confirmed.state,players:[...confirmed.state.players,{id:'f'.repeat(32),name:'New racer',color:'blue',bot:false,connected:true,score:0}]};
+      s.transport.pairs[0].c.emit('data',{...confirmed,type:'state',revision:confirmed.revision+100,state});
+    }return false;
+  };
+  const phone=await join(s,false);assert(injected);assert.equal(phone.get('lanes').children.length,2);assert(phone.get('lanes').children.some(l=>l.children[0].children[0].textContent==='New racer'));
+  phone.go('home');s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
+test('duplicate channel open cannot postpone initial registration timeout',async()=>{
+  const s=await setup(4),peer=s.transport.relay({room:s.room,host:false});s.clock.advance(10);const c=peer.connect(s.room);s.clock.advance(20);
+  s.clock.advance(8000);s.transport.pairs[0].h.emit('open');s.clock.advance(2100);assert(!c.open);
+  peer.destroy();s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
+});
