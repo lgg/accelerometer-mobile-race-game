@@ -18,9 +18,9 @@
 .native-haptic-test{border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-top:12px;background:var(--bg);text-align:left}.native-haptic-test label{margin:0;display:flex;align-items:center;gap:8px}.native-haptic-test .note{margin-top:5px}
 
 /* Dedicated result banner, independent of the controller and above the live race. */
-.race-result{--result-accent:var(--blue);display:flex;align-items:center;gap:15px;margin-bottom:16px;padding:clamp(15px,3vw,23px);border:1px solid var(--result-accent);border-radius:16px;background:var(--panel);box-shadow:var(--shadow);overflow-wrap:anywhere}
+.race-result{--result-accent:var(--blue);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;margin-bottom:16px;padding:clamp(15px,3vw,23px);border:1px solid var(--result-accent);border-radius:16px;background:var(--panel);box-shadow:var(--shadow);overflow-wrap:anywhere}
 .race-result[data-outcome=winner]{--result-accent:var(--mint)}.race-result[data-outcome=loser]{--result-accent:var(--gold)}
-.race-result .result-icon{flex:0 0 52px;height:52px;display:grid;place-items:center;border:1px solid var(--result-accent);background:var(--bg);border-radius:13px;font-size:28px;color:var(--result-accent)}
+.race-result .result-icon{flex:0 0 auto;width:52px;height:52px;display:grid;place-items:center;border:1px solid var(--result-accent);background:var(--bg);border-radius:13px;font-size:28px;color:var(--result-accent)}
 .race-result .result-icon::before{content:"🏁"}.race-result[data-outcome=winner] .result-icon::before{content:"🏆"}.race-result[data-outcome=loser] .result-icon::before{content:"⚡"}
-.race-result .eyebrow{margin-bottom:4px;color:var(--result-accent)}.race-result h2{color:var(--result-accent);font-size:clamp(23px,4vw,36px)}.race-result p{font-size:14px;color:var(--muted);margin-top:5px}.race-result>div:last-child{min-width:0}
-@media(max-width:720px){.race-result{gap:12px;margin-bottom:12px}.race-result .result-icon{flex-basis:44px;height:44px;font-size:23px}}
+.race-result .eyebrow{margin-bottom:4px;color:var(--result-accent)}.race-result h2{color:var(--result-accent);font-size:clamp(23px,4vw,36px)}.race-result p{font-size:14px;color:var(--muted);margin-top:5px}.race-result>div:last-child{min-width:0;max-width:100%;text-align:center}
+@media(max-width:720px){.race-result{gap:12px;margin-bottom:12px}.race-result .result-icon{width:44px;height:44px;font-size:23px}}

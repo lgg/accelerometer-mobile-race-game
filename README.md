@@ -113,3 +113,7 @@ A direct native switch haptic test is shown on unsupported iOS browsers. It is n
 ## v1.0.14
 
 A separate result banner above Live Race shows the player's victory, defeat or a neutral no-winner result; the host sees the winner. The banner disappears on a new round. Empty or whitespace-only nicknames receive a randomly chosen racing character or driver name, excluding names already used in the room. Explicit nicknames are preserved. Reconnecting players retain their assigned identity. No wire protocol, motion or transport changes.
+
+## v1.0.15
+
+Center the icon, heading and message in all race result banners on mobile and desktop. No gameplay or networking changes.

@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.0.14';
-import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.14';
-import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode} from './protocol.mjs?v=1.0.14';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.14';
-import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.0.14';
+import {createRace} from './engine.mjs?v=1.0.15';
+import {motionFilter,isMobileDevice,MOTION_TICK,SENSOR_STALE,requestVibration} from './motion.mjs?v=1.0.15';
+import {validateState, parseInvite, acceptState, parseShortCode, formatShortCode, newShortCode} from './protocol.mjs?v=1.0.15';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.15';
+import {createRelayPeer,startRoomDirectory,lookupRoomCode} from './relay.mjs?v=1.0.15';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -226,7 +226,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.14");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.15");
     $("invite-link").value=url.href;$("invite-code").value=room;$("short-code").value=formatShortCode(s.shortCode);$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
