@@ -44,7 +44,7 @@ export function createWebRtcPeer(Peer,id,options,{setTimer=(fn,ms)=>setTimeout(f
     if(destroyed)return;
     const generation=++attempt;connecting=true;disconnected=true;opened=false;
     const current=()=>!destroyed&&generation===attempt;
-    const fail=reason=>{if(!current()||!connecting)return;connecting=false;disconnected=true;opened=false;clearTimer(timer);timer=null;const old=inner;inner=null;try{old?.destroy();}catch{}emit("error",{type:reason});emit("disconnected");};
+    const fail=reason=>{if(!current()||!connecting)return;connecting=false;disconnected=true;opened=false;clearTimer(timer);timer=null;const old=inner;let preserved=false;if(old&&innerEverOpened&&!old.destroyed){try{old.disconnect();preserved=old.disconnected&&!old.destroyed;}catch{}}if(!preserved){inner=null;innerEverOpened=false;try{old?.destroy();}catch{}}emit("error",{type:reason});emit("disconnected");};
     clearTimer(timer);timer=setTimer(()=>fail("signaling-open-timeout"),15000);
     if(inner&&innerEverOpened&&!inner.destroyed&&inner.disconnected){
       try{inner.reconnect();return;}catch{const old=inner;inner=null;try{old.destroy();}catch{}}
@@ -54,7 +54,7 @@ export function createWebRtcPeer(Peer,id,options,{setTimer=(fn,ms)=>setTimeout(f
     const valid=()=>!destroyed&&inner===candidate;
     candidate.on("open",value=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=false;opened=true;innerEverOpened=true;emit("open",value);});
     candidate.on("connection",c=>{if(valid()&&opened&&!disconnected)emit("connection",c);else try{c.close();}catch{}});
-    candidate.on("disconnected",()=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=true;opened=false;emit("disconnected");});
+    candidate.on("disconnected",()=>{if(!valid()||disconnected&&!connecting)return;clearTimer(timer);timer=null;connecting=false;disconnected=true;opened=false;emit("disconnected");});
     candidate.on("close",()=>{if(!valid())return;inner=null;clearTimer(timer);timer=null;const notify=!disconnected||connecting;connecting=false;disconnected=true;opened=false;if(notify)emit("disconnected");});
     candidate.on("error",error=>{if(!valid())return;const type=error?.type||"signaling-error";if(["invalid-id","invalid-key","browser-incompatible","unavailable-id"].includes(type)){peer.destroy();emit("error",{type});return;}emit("error",{type});});
   }
