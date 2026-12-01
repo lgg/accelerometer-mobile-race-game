@@ -32,7 +32,7 @@ export function monitorConnection(conn,report){
 }
 
 export function createWebRtcPeer(Peer,id,options,{setTimer=(fn,ms)=>setTimeout(fn,ms),clearTimer=id=>clearTimeout(id)}={}){
-  const events=new Map();let inner=null,timer=null,attempt=0,connecting=true,disconnected=true,destroyed=false,opened=false;
+  const events=new Map();let inner=null,timer=null,attempt=0,connecting=true,disconnected=true,destroyed=false,opened=false,innerEverOpened=false;
   const peer={get connecting(){return connecting;},get disconnected(){return disconnected;},get destroyed(){return destroyed;},get id(){return inner?.id;},
     on(name,fn){if(!events.has(name))events.set(name,[]);events.get(name).push(fn);return peer;},
     connect(remote,opts){if(destroyed||connecting||disconnected||!opened||!inner?.open)return null;return inner.connect(remote,opts);},
@@ -46,13 +46,13 @@ export function createWebRtcPeer(Peer,id,options,{setTimer=(fn,ms)=>setTimeout(f
     const current=()=>!destroyed&&generation===attempt;
     const fail=reason=>{if(!current()||!connecting)return;connecting=false;disconnected=true;opened=false;clearTimer(timer);timer=null;const old=inner;inner=null;try{old?.destroy();}catch{}emit("error",{type:reason});emit("disconnected");};
     clearTimer(timer);timer=setTimer(()=>fail("signaling-open-timeout"),15000);
-    if(inner&&!inner.destroyed&&inner.disconnected){
+    if(inner&&innerEverOpened&&!inner.destroyed&&inner.disconnected){
       try{inner.reconnect();return;}catch{const old=inner;inner=null;try{old.destroy();}catch{}}
     }
-    const previous=inner;inner=null;try{previous?.destroy();}catch{}
+    const previous=inner;inner=null;innerEverOpened=false;try{previous?.destroy();}catch{}
     let candidate;try{candidate=new Peer(id,options);}catch{fail("signaling-create");return;}inner=candidate;
     const valid=()=>!destroyed&&inner===candidate;
-    candidate.on("open",value=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=false;opened=true;emit("open",value);});
+    candidate.on("open",value=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=false;opened=true;innerEverOpened=true;emit("open",value);});
     candidate.on("connection",c=>{if(valid()&&opened&&!disconnected)emit("connection",c);else try{c.close();}catch{}});
     candidate.on("disconnected",()=>{if(!valid())return;clearTimer(timer);timer=null;connecting=false;disconnected=true;opened=false;emit("disconnected");});
     candidate.on("close",()=>{if(!valid())return;inner=null;clearTimer(timer);timer=null;const notify=!disconnected||connecting;connecting=false;disconnected=true;opened=false;if(notify)emit("disconnected");});

@@ -116,3 +116,9 @@ test('ordinary WebRTC room uses lifecycle adapter and joins after transient init
   transport.peers.at(-1).outage();clock.advance(7000);assert.equal(phone.get('connection-status').textContent,'Connected to host');
   phone.go('home');host.go('home');clock.advance(10);assert.equal(clock.count,0);
 });
+
+test('synchronous channel close during first hello is retried and releases timers',async()=>{
+  const s=await setup();let closed=false;s.transport.rules.closeOnSend=(side,m)=>{if(!closed&&side==='phone'&&m.type==='hello'){closed=true;return true;}return false;};
+  const phone=await join(s);s.clock.advance(5000);assert(closed);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('1 player ready'));
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});

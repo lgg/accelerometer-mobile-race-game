@@ -24,7 +24,7 @@ export function fakeTransport(clock){
   class Emitter{constructor(){this.handlers={}}on(n,fn){(this.handlers[n]||=[]).push(fn)}emit(n,...args){for(const f of this.handlers[n]||[])f(...args)}}
   class Conn extends Emitter{
     constructor(side){super();this.open=false;this.closed=false;this.side=side;this.transport="relay";this.stage="created";}
-    send(data){if(!this.open||rules.drop(this.side,data))return;const other=this.other;clock.timeout(()=>{if(other.open)other.emit("data",data);},rules.delay(this.side,data));}
+    send(data){if(!this.open)return;if(rules.closeOnSend?.(this.side,data)){this.close();return;}if(rules.drop(this.side,data))return;const other=this.other;clock.timeout(()=>{if(other.open)other.emit("data",data);},rules.delay(this.side,data));}
     close(){if(this.closed)return;this.closed=true;this.open=false;clock.clear(this.retry);this.emit("close");if(!this.other.closed){this.other.closed=true;this.other.open=false;clock.clear(this.other.retry);this.other.emit("close");}}
   }
   class Peer extends Emitter{

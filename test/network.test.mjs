@@ -46,3 +46,7 @@ test('fatal signaling error terminates rather than endlessly recreating peer',()
   const {peer,clock,instances}=signalingFixture();const errors=[];peer.on('error',e=>errors.push(e.type));clock.advance(0);instances[0].emit('error',{type:'invalid-key'});
   assert(peer.destroyed);assert.equal(errors[0],'invalid-key');peer.reconnect();assert.equal(instances.length,1);assert.equal(clock.count,0);
 });
+
+test('PeerJS disconnect before first open recreates peer even when not destroyed',()=>{
+  const {peer,clock,instances}=signalingFixture();clock.advance(0);const old=instances[0];old.disconnect();assert(!old.destroyed);peer.reconnect();assert.equal(instances.length,2);assert(old.destroyed);instances[1].ready();assert(peer.connect('remote').ok);peer.destroy();assert.equal(clock.count,0);
+});

@@ -70,8 +70,8 @@ test('broker restart uses fresh clients, ignores stale socket callbacks and reco
 
 test('close arriving before open prevents ghost channel',async()=>{
   const room='mr-r-'+'e'.repeat(32),cipher=await makeRoomCipher(room,webcrypto),topic=cipher.topic+'/host';
-  let client,created=0;
-  const mqtt={connect(){client={connected:true,events:new Map(),on(n,fn){this.events.set(n,fn);},subscribe(t,opts,cb){cb(null,[{qos:1}]);},end(){this.connected=false;},publish(){}};queueMicrotask(()=>client.events.get('connect')());return client;}};
+  let client,created=0;const responses=[];
+  const mqtt={connect(){client={connected:true,events:new Map(),on(n,fn){this.events.set(n,fn);},subscribe(t,opts,cb){cb(null,[{qos:1}]);},end(){this.connected=false;},async publish(t,payload,opts,cb){responses.push(await cipher.open(payload,t));cb?.();}};queueMicrotask(()=>client.events.get('connect')());return client;}};
   const host=createRelayPeer({room,host:true,mqtt,webcrypto});
   const wait=async predicate=>{const deadline=Date.now()+3000;while(!predicate()){if(Date.now()>deadline)throw Error('timed out');await new Promise(resolve=>setTimeout(resolve,10));}};
   try{
@@ -79,7 +79,7 @@ test('close arriving before open prevents ghost channel',async()=>{
     const from='a'.repeat(32),channel='b'.repeat(32),deliver=async packet=>client.events.get('message')(topic,await cipher.seal(packet,topic));
     await deliver({kind:'close',from,channel,seq:1});await deliver({kind:'open',from,channel,seq:0});
     await deliver({kind:'open',from,channel:'c'.repeat(32),seq:0});await wait(()=>created>0);
-    assert.equal(created,1);
+    assert.equal(created,1);await wait(()=>responses.some(p=>p?.kind==="close"&&p.channel===channel));assert(responses.some(p=>p?.kind==="close"&&p.channel===channel));
   }finally{host.destroy();}
 });
 

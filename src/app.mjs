@@ -263,10 +263,10 @@ function boot(){
   }
   function retrySignal(s){
     if(!active(s)||!s.peer||s.peer.destroyed||s.exhausted||s.rejected||s.offline||!s.peer.disconnected)return;
-    if(s.reconnectSignal||s.peer.connecting)return;
+    if(s.reconnectSignal||s.peer.connecting||s.signalPaused)return;
     if(s.signalOnlineAt!=null&&now()-s.signalOnlineAt>30000)s.signalAttempts=0;
     s.signalOnlineAt=null;
-    if((s.signalAttempts||0)>=6){if(s.mode==="host"&&!s.race||s.mode==="join"&&!s.everOpened){failSetup(s,"Network service unavailable after repeated attempts. Try again.");return;}s.exhausted=true;if(s.mode==="join"){s.canMove=false;clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.resumeTimer);clearInterval(s.heartbeat);clearInterval(s.watchdog);clearInterval(s.helloTimer);try{s.peer.destroy();}catch{}$("boost").disabled=true;$("connection-status").textContent="Network service unavailable. Leave and try a fresh room.";}else $("network-status").textContent="Network service unavailable. Leave and create a fresh room.";return;}
+    if((s.signalAttempts||0)>=6){if(s.mode==="join"&&!s.compat&&s.ready&&s.conn?.open){s.signalPaused=true;$("join-diagnostics").textContent="Signaling unavailable · existing WebRTC data channel remains active.";return;}if(s.mode==="host"&&!s.race||s.mode==="join"&&!s.everOpened){failSetup(s,"Network service unavailable after repeated attempts. Try again.");return;}s.exhausted=true;if(s.mode==="join"){s.canMove=false;clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.resumeTimer);clearInterval(s.heartbeat);clearInterval(s.watchdog);clearInterval(s.helloTimer);try{s.peer.destroy();}catch{}$("boost").disabled=true;$("connection-status").textContent="Network service unavailable. Leave and try a fresh room.";}else $("network-status").textContent="Network service unavailable. Leave and create a fresh room.";return;}
     s.reconnectSignal=setTimeout(()=>{s.reconnectSignal=null;if(active(s)&&!s.offline&&!s.rejected&&!s.exhausted&&s.peer.disconnected&&!s.peer.destroyed){s.signalAttempts=(s.signalAttempts||0)+1;try{s.peer.reconnect();}catch{}if(s.peer.disconnected&&!s.peer.connecting)retrySignal(s);}},Math.min(12000,2500+2000*(s.signalAttempts||0)));
   }
   function failSetup(s,msg){
@@ -305,13 +305,14 @@ function boot(){
         const lastDiagnostic=diagnostic();try{c.close();}catch{}
         $("boost").disabled=true;$("controller-title").textContent="Connection lost";$("connection-status").textContent=reason;$("join-diagnostics").textContent=reason+" · "+lastDiagnostic;
         if(s.rejected||s.exhausted){clearTimeout(s.reconnectSignal);s.reconnectSignal=null;clearInterval(s.heartbeat);clearInterval(s.watchdog);try{s.peer.destroy();}catch{}return;}
+        if(s.signalPaused){s.signalPaused=false;s.signalAttempts=0;retrySignal(s);}
         if(s.offline)return;
         s.attempt++;s.totalFailures=(s.totalFailures||0)+1;if(s.attempt>=MAX_ATTEMPTS||s.totalFailures>=6){s.exhausted=true;clearTimeout(s.reconnectSignal);s.reconnectSignal=null;clearInterval(s.heartbeat);clearInterval(s.watchdog);try{s.peer.destroy();}catch{}$("connection-status").textContent="Connection retry limit reached. Check diagnostics. Create a fresh compatibility room on the host if WebRTC keeps failing.";return;}
         s.retry=setTimeout(connect,Math.min(8000,1000*2**(s.attempt-1)));
       }
       function opened(){if(!current()||s.helloSent===c)return;s.helloSent=c;clearTimeout(s.connectTimeout);$("connection-status").textContent=(s.compat?"Relay channel":"Data channel")+" open · registering…";s.connectTimeout=setTimeout(()=>lost("Registration timed out. Retrying…"),REGISTER_TIMEOUT);const hello=()=>{if(current()&&!s.ready){safeSend(c,{type:"hello",token:s.token,name,version:PROTOCOL_VERSION,attempt});if(s.pendingId)safeSend(c,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId});}};s.helloTimer=setInterval(hello,1000);hello();}
       s.connectTimeout=setTimeout(()=>lost((s.compat?"Relay":"WebRTC")+" channel timed out. Retrying…"),CONNECT_TIMEOUT);
-      c.on("open",opened);if(c.open)opened();
+      c.on("open",opened);
       c.on("data",msg=>{
         if(!current()||!c.open||!msg||typeof msg!=="object")return;
         if(msg.type==="room-closed"){s.rejected=true;lost("Host closed the room. Join a new room.");return;}
@@ -331,13 +332,13 @@ function boot(){
         }
       });
       c.on("close",()=>lost("Connection lost. Reconnecting…"));c.on("error",error=>lost("Connection error ("+(error?.type||"transport")+"). Reconnecting…"));
-      s.loseConnection=lost;
+      s.loseConnection=lost;if(c.open)opened();
     }
     s.reconnectNow=connect;
     s.heartbeat=setInterval(()=>{if(active(s)&&!s.offline&&(s.ready||s.pendingId))safeSend(s.conn,{type:"heartbeat",id:s.ready?s.playerId:s.pendingId,sync:s.awaitingFresh?s.syncToken:null});},HEARTBEAT_INTERVAL);
     s.watchdog=setInterval(()=>{if(active(s)&&!s.offline&&s.ready&&!s.awaitingFresh&&document.visibilityState==="visible"&&now()-s.lastStateAt>CLIENT_STALE)s.loseConnection?.("Host stopped responding. Reconnecting…");},3000);
     s.startupTimeout=setTimeout(()=>{if(active(s)&&!s.everOpened)failSetup(s,"Signaling service unavailable. Please try again.");},STARTUP_TIMEOUT);
-    s.peer.on("open",()=>{if(!active(s)||s.rejected||s.exhausted)return;s.everOpened=true;clearTimeout(s.startupTimeout);clearTimeout(s.reconnectSignal);s.reconnectSignal=null;s.signalOnlineAt=now();if(!s.conn&&!s.rejected&&!s.exhausted){clearTimeout(s.connectTimeout);connect();}});
+    s.peer.on("open",()=>{if(!active(s)||s.rejected||s.exhausted)return;s.everOpened=true;clearTimeout(s.startupTimeout);clearTimeout(s.reconnectSignal);s.reconnectSignal=null;s.signalOnlineAt=now();s.signalPaused=false;if(!s.conn&&!s.rejected&&!s.exhausted){clearTimeout(s.connectTimeout);connect();}});
     s.peer.on("disconnected",()=>{if(active(s)&&!s.rejected&&!s.exhausted&&!s.offline){if(!s.conn||s.compat){s.canMove=false;$("boost").disabled=true;$("connection-status").textContent="Network service disconnected · reconnecting…";}retrySignal(s);}});
     s.peer.on("error",error=>{
       if(!active(s))return;
