@@ -38,3 +38,6 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 
 - [ ] PeerJS initial failure emits error before destroy/disconnected; a later attempt creates a fresh peer. Reconnection clears disconnected before open, but application waits for open. A hung signaling attempt expires; stale peer events are ignored.
 - [ ] Relay rejects late retries of retired channels; synchronous send failure during handshake does not leak timers.
+
+- [ ] Exhaust automatic retries, restore connectivity, click Retry connection; same room and player token, no duplicate slots or stale callbacks. A rematch preserves only still-reserved disconnected players.
+- [ ] Close the channel synchronously during registration confirmation or host snapshot broadcast; no false connected state, leaked timeout or stale broadcast.

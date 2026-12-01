@@ -87,3 +87,7 @@ The reliable acknowledgement watchdog uses a monotonic clock. A later successful
 ## v1.0.9
 
 WebRTC signaling now has a PeerJS lifecycle adapter: no new data connection before the signaling open event, a bounded signaling attempt, recreation of a destroyed peer after transient startup failure, and preservation of established channels when PeerJS disconnects from signaling. Retired relay channels explicitly reject late open retries, and synchronous connection failures cannot leak retry intervals. Wire protocol v4 is unchanged. Compatibility mode remains the default; public network dependencies are not guaranteed.
+
+## v1.0.10
+
+After automatic connection retries are exhausted, Retry connection creates a new transport for the same room and retains the player token and monotonically increasing attempt number. A still-valid host reservation preserves identity/score; after expiration the player may only rejoin in the lobby. Old transport callbacks cannot change the active controller. Host rematches retain still-reserved offline players (with reset scores). Explicit rejection remains terminal. No protocol change.

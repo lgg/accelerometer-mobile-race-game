@@ -122,3 +122,29 @@ test('synchronous channel close during first hello is retried and releases timer
   const phone=await join(s);s.clock.advance(5000);assert(closed);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('1 player ready'));
   phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });
+
+test('manual retry after exhausted channel retries rejoins same room without duplicate player',async()=>{
+  const s=await setup();const phone=await join(s,false);const first=s.transport.pairs[0].c;const initial=s.transport.peers[1];const sent=[];s.transport.rules.drop=(side,m)=>{if(side==='phone'&&m.type==='hello')sent.push(m);return side==='host'&&m.type==='welcome'||side==='host'&&m.type==='state';};
+  initial.outage();s.clock.advance(50000);assert(!phone.get('retry-connection').hidden);assert(initial.destroyed);assert(phone.get('boost').disabled);
+  const old=s.transport.peers.at(-1);s.transport.rules.drop=(side,m)=>{if(side==='phone'&&m.type==='hello')sent.push(m);return false;};
+  phone.get('retry-connection').onclick();s.clock.advance(1000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(phone.get('retry-connection').hidden);
+  assert(sent.length>1);assert.equal(sent[0].token,sent.at(-1).token);assert(sent.at(-1).attempt>sent[0].attempt);assert(s.host.get('race-status').textContent.includes('1 player ready'));
+  old.emit('error',{type:'relay-init'});first.emit('close');s.clock.advance(100);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('synchronous close on confirmation cannot render a false connected status',async()=>{
+  const s=await setup();let count=0;s.transport.rules.closeOnSend=(side,m)=>side==='phone'&&m.type==='heartbeat'&&++count===2;
+  const phone=await join(s,false);assert(phone.get('connection-status').textContent!=='Connected to host');assert(phone.get('boost').disabled);
+  s.clock.advance(3000);assert.equal(phone.get('connection-status').textContent,'Connected to host');
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('rematch retains unexpired reservation and permits same player to reconnect',async()=>{
+  const s=await setup();const phone=await join(s,false);const other=await join(s,false);s.host.get('start').onclick();s.clock.advance(3500);
+  other.get('boost').onclick();s.clock.advance(300);
+  phone.listeners.get('offline')();s.transport.peers[1].outage();s.clock.advance(1000);
+  // Finish quickly by scoring the connected controller.
+  for(let i=0;i<50;i++){other.get('boost').onclick();s.clock.advance(160);}
+  assert(!s.host.get('again').hidden);s.host.get('again').onclick();s.clock.advance(300);
+  assert.equal(s.host.get('lanes').children.length,2);phone.listeners.get('online')();s.clock.advance(6000);assert.equal(phone.get('connection-status').textContent,'Connected to host');assert(s.host.get('race-status').textContent.includes('2 players'));
+  phone.go('home');other.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});

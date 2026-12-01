@@ -40,9 +40,9 @@ export function createRace({target=100,seconds=45,maxPlayers=4,random=Math.rando
     p.last=now;p.score=Math.min(target,p.score+points);if(p.score>=target)finish(id);return true;
   }
   function removeOffline(id){const p=players.get(id);if(!p||p.connected||p.bot||phase!=="lobby")return false;return players.delete(id);}
-  function reset(){
+  function reset({preserveOffline=new Set()}={}){
     if(phase!=="finished")return false;
-    for(const [id,p] of players){if(!p.connected)players.delete(id);else {p.score=0;p.last=-Infinity;}}
+    for(const [id,p] of players){if(!p.connected&&!preserveOffline.has(id))players.delete(id);else {p.score=0;p.last=-Infinity;}}
     phase="lobby";winner=null;return true;
   }
   function snapshot(now){
