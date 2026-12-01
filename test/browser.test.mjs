@@ -285,3 +285,18 @@ test('old protocol and invalid host capacity fail cleanly',async()=>{
   const s=await setup(16);const peer=s.transport.relay({room:s.room,host:false});s.clock.advance(10);const c=peer.connect(s.room);let rejected='';c.on('open',()=>c.send({type:'hello',token:'f'.repeat(32),name:'Old',version:modules.PROTOCOL_VERSION-1,attempt:1}));c.on('data',m=>{if(m.type==='reject')rejected=m.reason;});s.clock.advance(100);assert(rejected.includes('Incompatible game version'));assert.equal(s.host.get('lanes').children.length,0);peer.destroy();s.host.go('home');s.clock.advance(20);assert.equal(s.clock.count,0);
   const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);host.go('host');host.get('max-players').value='17';await host.submit();assert(host.get('setup-status').textContent.includes('supported room size'));assert.equal(transport.peers.length,0);assert.equal(clock.count,0);
 });
+
+test('sixteen simultaneous joins and host outage restore full roster and scores',async()=>{
+  const s=await setup(16),phones=[];
+  for(let i=0;i<16;i++){const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:false});phone.go('join');phone.get('room-code').value=s.room;phone.get('nickname').value='';phones.push(phone);}
+  await Promise.all(phones.map(p=>p.submit()));s.clock.advance(500);
+  assert(phones.every(p=>p.get('connection-status').textContent==='Connected to host'));assert.equal(s.host.get('lanes').children.length,16);
+  const roster=()=>s.host.get('lanes').children.map(l=>l.children[0].children[0].textContent.replace(' · offline','')).join('|');
+  const original=roster();assert.equal(new Set(original.split('|')).size,16);
+  s.host.get('start').onclick();s.clock.advance(3500);
+  for(const p of phones)p.get('boost').onclick();s.clock.advance(500);
+  s.transport.peers[0].outage();s.clock.advance(10000);
+  assert(phones.every(p=>p.get('connection-status').textContent==='Connected to host'));assert.equal(roster(),original);assert(s.host.get('lanes').children.every(l=>l.children[0].children[1].textContent==='2 / 100'));
+  s.host.go('home');s.clock.advance(100);assert(phones.every(p=>p.get('connection-status').textContent.includes('Host closed the room')));
+  phones.forEach(p=>p.go('home'));s.clock.advance(20);assert.equal(s.clock.count,0);
+});

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {makeRoomCipher} from '../src/relay.mjs';
+import {RACER_COLORS,validateState} from '../src/protocol.mjs';
 test('relay encryption round trip and topic binding',async()=>{const room='mr-r-'+'a'.repeat(32);const a=await makeRoomCipher(room,webcrypto),b=await makeRoomCipher(room,webcrypto);assert.equal(a.topic,b.topic);assert(!a.topic.includes(room));const msg={kind:'data',data:{name:'Alice'}};const payload=await a.seal(msg,a.topic+'/host');assert(!payload.includes('Alice'));assert.deepEqual(await b.open(payload,b.topic+'/host'),msg);assert.equal(await b.open(payload,b.topic+'/other'),null);const other=await makeRoomCipher('mr-r-'+'b'.repeat(32),webcrypto);assert.equal(await other.open(payload,a.topic+'/host'),null);assert.equal(await b.open('malformed',b.topic+'/host'),null);});
 
 import {createRelayPeer} from '../src/relay.mjs';
@@ -196,7 +197,7 @@ test('directory cancellation and inactive host never leave a lookup client alive
 
 test('maximum-size encrypted room snapshot stays within relay packet limit',async()=>{
   const room='mr-r-'+'e'.repeat(32),cipher=await makeRoomCipher(room,webcrypto);
-  const state={phase:'running',round:1,target:150,seconds:60,maxPlayers:16,winner:null,remaining:60000,players:Array.from({length:16},(_,i)=>({id:i.toString(16).padStart(32,'0'),name:'\u0001'.repeat(24),color:'lavender',bot:false,connected:true,score:149}))};
+  const state={phase:'running',round:Number.MAX_SAFE_INTEGER,target:150,seconds:60,maxPlayers:16,winner:null,remaining:60000,players:RACER_COLORS.map((color,i)=>({id:i.toString(16).padStart(32,'0'),name:'\u0001'.repeat(24),color,bot:false,connected:true,score:149}))};assert(validateState(state));
   const packet={kind:'data',from:'host',channel:'f'.repeat(32),seq:100,data:{type:'state',id:state.players[0].id,state,revision:100,sync:null}};
   const topic=cipher.topic+'/client',payload=await cipher.seal(packet,topic);assert(payload.length<24000);assert.deepEqual(await cipher.open(payload,topic),packet);
 });

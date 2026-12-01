@@ -40,7 +40,7 @@ No accounts, installation or dedicated game server. Just open the website and pl
 | Host a game | Join a game | Try solo |
 | :--- | :--- | :--- |
 | Open the game on a big screen. | Open the game on your phone. | Open the game on any supported device. |
-| Select the finish score and time limit, then create a room. | Scan the QR code, enter the eight-digit room code or paste the invitation link. | Choose one to three bot opponents. |
+| Select room capacity, finish score and time limit, then create a room. | Scan the QR code, enter the eight-digit room code or paste the invitation link. | Choose one to three bot opponents. |
 | Invite up to 16 racers and press **Start race**. | Grant motion access if prompted. Move your phone when the countdown ends. | Use motion on mobile, or **Boost** / **Space** on desktop. |
 
 **[Open the live game →](https://lgg.github.io/accelerometer-mobile-race-game/)**
@@ -156,7 +156,7 @@ npm run check
 npm test
 ```
 
-The tests cover race rules, sensor processing, invitations, protocol validation, reconnects, relay encryption, message ordering, and simulated browser interactions. They do not replace physical-device testing or live network checks.
+The tests cover race rules, sensor processing, invitations, protocol validation, reconnects, relay encryption, message ordering, simulated browser interactions, and concurrent 16-player rooms. They do not replace physical-device testing or live network checks.
 
 <details>
 <summary><strong>Manual smoke-test checklist</strong></summary>
