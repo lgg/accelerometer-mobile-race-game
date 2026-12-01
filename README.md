@@ -7,7 +7,7 @@
 ## Play
 
 - **Host a game:** open on a big screen, choose the finish score and time limit, share a QR code or room link with up to four players, then start the round.
-- **Join a game:** scan the QR code or paste the room code or invitation link on your phone. On phones, enable motion once and move continuously. Desktop players can use Boost or Space. Hold your device securely; gentle controlled movements are sufficient.
+- **Join a game:** scan the QR code or paste the room code or invitation link on your phone. On phones, motion starts automatically if sensor data is available; grant access using the highlighted button only if prompted. Desktop players can use Boost or Space. Hold your device securely; gentle controlled movements are sufficient.
 - **Solo demo:** race against one to three bots using motion on phones or Boost/Space on desktop. No external service required.
 - Dark theme by default; switch to light anytime. Theme is stored locally.
 
@@ -97,3 +97,7 @@ Initial signaling failure is also recoverable from the same controller screen. O
 ## v1.0.11
 
 Hosts can explicitly restore the same room after signaling retry exhaustion or a destroyed signaling peer, without resetting the race or changing the QR code. Existing valid reservations remain subject to the 60-second expiration. Explicit diagnostic listener disposal covers PeerJS channels closed before their open event. No protocol change.
+
+## v1.0.12 — motion and feedback
+
+Live Race stays first on narrow screens. Motion starts by listening for sensor readings; only when readings are unavailable is a highlighted permission/retry action shown. Motion scoring integrates acceleration over elapsed time with a fixed 200 ms scoring cadence, a shared gravity-removal path, lower noise threshold, and no per-OS multiplier. Maximum 4 points per tick; delayed/stale readings cannot generate a backlog. Motion diagnostics expose sensor source, observed event frequency, level and peak locally. Start/finish vibration on supported browsers is longer, with a manual test and browser return status; iOS still has no programmatic Vibration API. Physical vibration and cross-device sensor calibration require real device testing. See [Vibration API](https://www.w3.org/TR/vibration/), [DeviceMotion](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent), [iOS 26.5 switch workaround](https://github.com/flarum/framework/issues/4694).

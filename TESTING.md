@@ -46,3 +46,7 @@ Compatibility mode: create a fresh relay room, join from the QR code, test separ
 
 - [ ] Exhaust host signaling retries, restore connectivity and click Restore room connection; the original invite code and game remain intact. Test destroyed signaling peer recovery and old callback isolation.
 - [ ] Close a WebRTC channel before it opens: ICE diagnostic listeners are removed even if PeerJS does not emit close.
+
+- [ ] Android with available sensor: no enable button; motion scores immediately at race start. iOS already granted: no prompt; iOS not granted: highlighted action above lanes. Denied/stalled sensors show retry; late readings recover automatically.
+- [ ] Identical motion traces at 20/30/60/100 Hz and jittered intervals score similarly; stationary and stale samples do not score. Test physical devices side by side; compare local sensor diagnostics.
+- [ ] Race panel above controller on narrow screens; vibration test shows API result; Android start/finish vibration and audio/visual fallback; iOS automatic vibration unavailable.

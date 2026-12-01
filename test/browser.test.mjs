@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRace} from '../src/engine.mjs';
-import {motionFilter} from '../src/motion.mjs';
+import {motionFilter,MOTION_TICK,SENSOR_STALE,requestVibration} from '../src/motion.mjs';
 import * as protocol from '../src/protocol.mjs';
 import * as network from '../src/network.mjs';
 import {makeBrowser,fakeClock,fakeTransport} from './browser-harness.mjs';
 const source=readFileSync(new URL('../src/app.mjs',import.meta.url),'utf8');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-const modules={createRace,motionFilter,...protocol,...network};
+const modules={createRace,motionFilter,MOTION_TICK,SENSOR_STALE,requestVibration,...protocol,...network};
 async function setup(){const clock=fakeClock(),transport=fakeTransport(clock),host=makeBrowser(source,html,modules,clock,transport);host.go('host');await host.submit();clock.advance(10);const room=host.get('invite-code').value;assert(room.startsWith('mr-r-'));return {clock,transport,host,room};}
 async function join({clock,transport,room},mobile=true){const b=makeBrowser(source,html,modules,clock,transport,{mobile});b.go('join');b.get('room-code').value=room;await b.submit();clock.advance(50);return b;}
 test('host waits for round-trip registration, mobile remains motion-only, two players join',async()=>{
@@ -177,4 +177,24 @@ test('destroyed host peer can be recreated with same room; late old events are i
   old.emit('error',{type:'relay-init'});old.emit('disconnected');assert(s.host.get('retry-host').hidden);
   const phone=await join(s);assert.equal(phone.get('connection-status').textContent,'Connected to host');
   phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+
+test('available sensor auto-enables without a click and earns points in live race',async()=>{
+  const s=await setup();const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:true,motionApi:{}});phone.go('join');phone.get('room-code').value=s.room;await phone.submit();s.clock.advance(50);
+  const feed=()=>phone.listeners.get('devicemotion')({accelerationIncludingGravity:{x:6*Math.sin(s.clock.time/75),y:0,z:9.81}});feed();assert(phone.get('motion').hidden);assert(phone.get('motion-alert').hidden);
+  s.host.get('start').onclick();for(let i=0;i<240;i++){s.clock.advance(20);feed();}
+  assert(Number(s.host.get('lanes').children[0].children[0].children[1].textContent.split(' / ')[0])>0);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert(!phone.listeners.has('devicemotion'));assert.equal(s.clock.count,0);
+});
+test('permission prompt appears only after no readings and disappears on grant or late data',async()=>{
+  const s=await setup();let requests=0;const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:true,motionApi:{requestPermission:async()=>{requests++;return 'granted';}}});phone.go('join');phone.get('room-code').value=s.room;await phone.submit();s.clock.advance(2300);
+  assert(!phone.get('motion').hidden);assert(!phone.get('motion-alert').hidden);assert.equal(requests,0);
+  await phone.get('motion').onclick();assert.equal(requests,1);phone.listeners.get('devicemotion')({acceleration:{x:0,y:0,z:0}});assert(phone.get('motion').hidden);assert(phone.get('motion-alert').hidden);
+  s.clock.advance(2400);assert(!phone.get('motion-alert').hidden);phone.listeners.get('devicemotion')({acceleration:{x:0,y:0,z:0}});assert(phone.get('motion-alert').hidden);
+  phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
+});
+test('mobile vibration test and start cue invoke supported browser API',async()=>{
+  const s=await setup(),patterns=[];const phone=makeBrowser(source,html,modules,s.clock,s.transport,{mobile:true,motionApi:{},vibrate:pattern=>{patterns.push(pattern);return true;}});phone.go('join');phone.get('room-code').value=s.room;await phone.submit();s.clock.advance(50);
+  assert(!phone.get('test-vibration').hidden);phone.get('test-vibration').onclick();assert.equal(patterns.length,1);assert(phone.get('vibration-status').textContent.includes('accepted'));
+  s.host.get('start').onclick();s.clock.advance(3500);assert(patterns.includes(180));phone.go('home');s.host.go('home');s.clock.advance(10);assert.equal(s.clock.count,0);
 });

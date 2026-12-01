@@ -1,8 +1,8 @@
-import {createRace} from './engine.mjs?v=1.0.11';
-import {motionFilter,isMobileDevice} from './motion.mjs?v=1.0.11';
-import {validateState, parseInvite, acceptState} from './protocol.mjs?v=1.0.11';
-import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.11';
-import {createRelayPeer} from './relay.mjs?v=1.0.11';
+import {createRace} from './engine.mjs?v=1.0.12';
+import {motionFilter,isMobileDevice,MOTION_TICK,requestVibration} from './motion.mjs?v=1.0.12';
+import {validateState, parseInvite, acceptState} from './protocol.mjs?v=1.0.12';
+import {CONNECT_TIMEOUT, REGISTER_TIMEOUT, MAX_ATTEMPTS, STARTUP_TIMEOUT, RESUME_TIMEOUT, PROTOCOL_VERSION, RECONNECT_GRACE, HEARTBEAT_INTERVAL, HOST_STALE, CLIENT_STALE, registrationState, iceConfig, readTurn, monitorConnection, createWebRtcPeer} from './network.mjs?v=1.0.12';
+import {createRelayPeer} from './relay.mjs?v=1.0.12';
 function boot(){
   const $=id=>document.getElementById(id);
   const now=()=>performance.now();
@@ -41,7 +41,7 @@ function boot(){
   function stopSession(graceful=false){
     generation++;
     const s=session;session=null;if(!s)return;
-    s.closed=true;clearInterval(s.loop);clearInterval(s.watchdog);clearInterval(s.heartbeat);clearInterval(s.helloTimer);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.startupTimeout);clearTimeout(s.resumeTimer);clearTimeout(s.sensorTimer);clearTimeout(s.reconnectSignal);
+    s.closed=true;clearInterval(s.loop);clearInterval(s.watchdog);clearInterval(s.heartbeat);clearInterval(s.helloTimer);clearTimeout(s.retry);clearTimeout(s.connectTimeout);clearTimeout(s.startupTimeout);clearTimeout(s.resumeTimer);clearTimeout(s.sensorTimer);clearInterval(s.motionLoop);clearTimeout(s.reconnectSignal);
     for(const timer of s.handshakes?.values()||[])clearTimeout(timer);for(const d of s.diagnostics.values())d.dispose?.();s.diagnostics.clear();
     if(typeof navigator.vibrate==="function")try{navigator.vibrate(0);}catch{}
     if(s.motionHandler)window.removeEventListener("devicemotion",s.motionHandler);
@@ -65,10 +65,12 @@ function boot(){
     if(!$("sound").checked)return;
     try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;audio||=new Audio();if(audio.state==="suspended")audio.resume().catch(()=>{});}catch{}
   }
+  function vibrate(pattern){const result=requestVibration(navigator,pattern,document.visibilityState==="visible");$("vibration-status").textContent={accepted:"Vibration request accepted by browser (physical vibration not confirmed).",blocked:"Vibration blocked. Check browser and system vibration settings.",unsupported:"Automatic vibration is unavailable in this browser; use sound and visual feedback.",hidden:"Vibration requires the visible game screen."}[result];return result;}
+  $("test-vibration").onclick=()=>{audioUnlock();if(active(session))vibrate([250,120,250]);};
   function signal(kind){
     if($("feedback").checked){
-      if(typeof navigator.vibrate==="function")try{navigator.vibrate(kind==="finish"?[100,70,100]:70);}catch{}
-      const panel=$("controller");panel.classList.remove("flash");void panel.offsetWidth;panel.classList.add("flash");
+      if(mobile)vibrate(kind==="finish"?[220,100,220]:180);
+      for(const panel of [$("race-panel"),$("controller")]){panel.classList.remove("flash");void panel.offsetWidth;panel.classList.add("flash");}
     }
     if($("sound").checked&&audio?.state==="running")try{
       const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
@@ -83,8 +85,8 @@ function boot(){
     $("host-controls").hidden=s.mode==="join";$("invite").hidden=s.mode!=="host";$("controller").hidden=s.mode==="host";
     $("lanes").replaceChildren();s.lanes=new Map();
     $("race-title").textContent="Waiting for racers";$("race-status").textContent="";$("timer").textContent="—";$("start").disabled=true;$("again").hidden=true;$("start").hidden=false;
-    $("retry-host").hidden=true;$("retry-connection").hidden=true;$("boost").disabled=true;$("boost").hidden=mobile;$("motion").hidden=!mobile;$("motion-meter").hidden=!mobile;$("controller-title").textContent="Ready?";$("motion-status").textContent=mobile?"Enable motion once, then keep moving your phone during the race.":"Use Space or Boost during the race.";$("motion").disabled=false;$("motion").textContent="Enable motion";$("meter").style.width="0%";
-    $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;$("host-diagnostics").textContent="";$("join-diagnostics").textContent="";show("game");
+    $("retry-host").hidden=true;$("retry-connection").hidden=true;$("boost").disabled=true;$("boost").hidden=mobile;$("motion").hidden=true;$("motion-alert").hidden=true;$("motion-meter").hidden=!mobile;$("controller-title").textContent="Ready?";$("motion-status").textContent=mobile?"Checking motion sensor…":"Use Space or Boost during the race.";$("motion").disabled=false;$("motion").textContent="Enable motion";$("meter").style.width="0%";
+    $("qr").replaceChildren();$("network-status").textContent="";$("copy-status").textContent="";$("connection-status").textContent="";$("controller").classList.remove("flash");$("game").dataset.mode=s.mode;$("host-diagnostics").textContent="";$("join-diagnostics").textContent="";$("sensor-diagnostics").textContent="";$("test-vibration").hidden=!mobile||typeof navigator.vibrate!=="function";$("vibration-status").textContent=mobile?(typeof navigator.vibrate==="function"?"Test vibration to check device feedback.":"Automatic vibration is not supported; sound and visual feedback are available."):"";show("game");if(mobile&&s.mode!=="host")startMotion(s);
   }
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
   function render(s,state){
@@ -115,11 +117,11 @@ function boot(){
     }
     if(s.mode!=="host"){
       const connected=s.mode==="solo"||s.ready&&s.conn?.open&&!s.awaitingFresh&&!s.offline;
-      s.canMove=Boolean(connected&&me?.connected&&state.phase==="running"&&document.visibilityState==="visible");$("boost").disabled=mobile||!s.canMove;
+      const wasMoving=s.canMove;s.canMove=Boolean(connected&&me?.connected&&state.phase==="running"&&document.visibilityState==="visible");if(mobile&&(!s.canMove||!wasMoving))s.filter.clearCredit();$("boost").disabled=mobile||!s.canMove;
       $("controller-title").textContent=!connected?"Connecting…":!me?"Waiting for registration":state.phase==="running"?"Go!":state.phase==="finished"?(state.winner===s.playerId?"You win!":win?"Nice race!":"Round over"):state.phase==="countdown"?"Get ready!":"Waiting for start";
-      if(prev&&(prev.round!==state.round||prev.phase!==state.phase)){
-        if(state.phase==="running"){s.filter.reset();s.lastPulse=-Infinity;signal("start");}else $("meter").style.width="0%";
-        if(state.phase==="finished")signal("finish");
+      if(!prev||prev.round!==state.round||prev.phase!==state.phase){
+        if(state.phase==="running"){s.filter.clearCredit();s.lastPulse=-Infinity;if(s.startFeedback!==state.round){s.startFeedback=state.round;s.motionQuietUntil=now()+250;signal("start");}}else $("meter").style.width="0%";
+        if(state.phase==="finished"&&s.finishFeedback!==state.round){s.finishFeedback=state.round;signal("finish");}
       }
     }
     syncWake(s);
@@ -162,28 +164,45 @@ function boot(){
     safeSend(s.conn,{type:"heartbeat",id:s.playerId,sync:s.syncToken});clearTimeout(s.resumeTimer);
     s.resumeTimer=setTimeout(()=>{if(active(s)&&s.awaitingFresh)s.loseConnection?.("No fresh state after resume. Reconnecting…");},RESUME_TIMEOUT);
   }
-  document.addEventListener("visibilitychange",()=>{const s=session;if(!s)return;s.wakeRetryAt=0;s.filter.reset();if(document.visibilityState==="visible"){if(s.mode==="solo"&&s.state)render(s,s.state);else revalidate(s);}else{clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;}syncWake(s);});
+  document.addEventListener("visibilitychange",()=>{const s=session;if(!s)return;s.wakeRetryAt=0;s.filter.reset();if(document.visibilityState==="visible"){if(s.motionHandler){s.lastSensor=null;probeMotion(s);}if(s.mode==="solo"&&s.state)render(s,s.state);else revalidate(s);}else{clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;}syncWake(s);});
   window.addEventListener("offline",()=>{const s=session;if(!active(s)||s.mode==="solo"||s.rejected)return;s.offline=true;if(s.exhausted)return;clearTimeout(s.retry);s.retry=null;clearTimeout(s.reconnectSignal);s.reconnectSignal=null;clearTimeout(s.resumeTimer);s.canMove=false;$("boost").disabled=true;if(s.mode==="join"){if(s.conn)s.loseConnection?.("Network offline · waiting for connection…");}else $("start").disabled=true;$(s.mode==="host"?"network-status":"connection-status").textContent="Network offline · waiting for connection…";});
   window.addEventListener("online",()=>{const s=session;if(!active(s)||s.mode==="solo")return;s.offline=false;revalidate(s);});
+  function motionNotice(s,message,action=false,label="Enable motion"){
+    if(!active(s))return;$("motion-status").textContent=message;$("motion-alert").hidden=!action;$("motion-alert-text").textContent=message;$("motion").hidden=!action;$("motion").textContent=label;
+  }
+  function probeMotion(s){
+    clearTimeout(s.sensorTimer);s.motionProbeAt=now();motionNotice(s,"Checking motion sensor…");
+    s.sensorTimer=setTimeout(()=>{if(active(s)&&document.visibilityState==="visible"&&(s.lastSensor==null||now()-s.lastSensor>1800))motionNotice(s,typeof window.DeviceMotionEvent?.requestPermission==="function"?"Motion access required. Tap Enable motion to play.":"No motion data. Check browser motion sensor settings, then retry.",true,typeof window.DeviceMotionEvent?.requestPermission==="function"?"Enable motion":"Retry motion");},2200);
+  }
+  function startMotion(s){
+    if(!window.isSecureContext||!window.DeviceMotionEvent){motionNotice(s,"Motion unavailable. Open this game in a supported browser over HTTPS.",true);$("motion").hidden=true;return;}
+    s.motionHandler=event=>{
+      if(!active(s)||document.visibilityState!=="visible")return;
+      const t=now(),reading=s.filter.sample(event,t);if(!reading.available)return;
+      const recovered=s.lastSensor==null||t-s.lastSensor>1800||!$("motion-alert").hidden;s.lastSensor=t;
+      if(recovered){clearTimeout(s.sensorTimer);motionNotice(s,"Motion ready. Move continuously to race.");}
+      if(s.state?.phase==="running"||s.state?.phase==="lobby")$("meter").style.width=(reading.intensity*100).toFixed(0)+"%";
+      if(!s.canMove||t<(s.motionQuietUntil||0))s.filter.clearCredit();
+    };
+    window.addEventListener("devicemotion",s.motionHandler,{passive:true});probeMotion(s);
+    s.motionLoop=setInterval(()=>{
+      if(!active(s)||document.visibilityState!=="visible")return;
+      const t=now(),d=s.filter.diagnostics();
+      if(s.lastSensor!=null&&t-s.lastSensor>1800){$("meter").style.width="0%";if($("motion-alert").hidden)motionNotice(s,"Motion sensor stopped. Check permissions and retry.",true,"Retry motion");}
+      if(d.last!=null&&t-d.last>SENSOR_STALE)$("meter").style.width="0%";
+      $("sensor-diagnostics").textContent=d.source?d.source+" · "+d.hz.toFixed(0)+" Hz · level "+d.level.toFixed(1)+" m/s² · peak "+d.peak.toFixed(1)+" m/s²":"No valid sensor readings yet";
+      if(!s.canMove||t<(s.motionQuietUntil||0)){s.filter.clearCredit();return;}
+      const points=s.filter.take(t);if(points>0)pulse(s,points);
+    },MOTION_TICK);
+  }
   $("motion").onclick=async()=>{
-    const s=session;if(!s||s.mode==="host"||!mobile)return;audioUnlock();
-    if(s.motionHandler){window.removeEventListener("devicemotion",s.motionHandler);s.motionHandler=null;clearTimeout(s.sensorTimer);$("motion").textContent="Enable motion";$("motion-status").textContent="Motion off. Enable motion to race.";$("meter").style.width="0%";return;}
-    if(!window.isSecureContext||!window.DeviceMotionEvent){$("motion-status").textContent="Motion requires HTTPS and a supported device.";return;}
-    $("motion").disabled=true;
+    const s=session;if(!active(s)||s.mode==="host"||!mobile||s.motionPending||!s.motionHandler)return;audioUnlock();
+    s.motionPending=true;$("motion").disabled=true;
     try{
-      if(typeof DeviceMotionEvent.requestPermission==="function"&&await DeviceMotionEvent.requestPermission()!=="granted")throw Error("Motion permission denied");
-      if(!active(s))return;s.filter.reset();let gotData=false;
-      s.motionHandler=event=>{
-        if(!active(s)||document.visibilityState!=="visible")return;
-        const reading=s.filter.sample(event,now());if(!reading.available)return;
-        if(!gotData){gotData=true;clearTimeout(s.sensorTimer);$("motion-status").textContent="Motion enabled. Keep moving rhythmically — more movement means more speed.";}
-        if(s.state?.phase==="running"||s.state?.phase==="lobby")$("meter").style.width=(reading.intensity*100).toFixed(0)+"%";
-        if(reading.pulse)pulse(s,reading.points);
-      };
-      window.addEventListener("devicemotion",s.motionHandler,{passive:true});$("motion").textContent="Disable motion";$("motion-status").textContent="Waiting for sensor data…";
-      s.sensorTimer=setTimeout(()=>{if(active(s)&&!gotData){$("motion-status").textContent="No sensor readings yet. Check browser permissions and retry.";window.removeEventListener("devicemotion",s.motionHandler);s.motionHandler=null;$("motion").textContent="Retry motion";}},3000);
-    }catch(error){if(active(s))$("motion-status").textContent=(error?.message||"Motion unavailable")+". Check permissions and retry.";}
-    finally{if(active(s))$("motion").disabled=false;}
+      if(typeof window.DeviceMotionEvent.requestPermission==="function"&&await window.DeviceMotionEvent.requestPermission()!=="granted")throw Error("Motion permission denied");
+      if(!active(s))return;s.filter.reset();s.lastSensor=null;probeMotion(s);
+    }catch(error){if(active(s))motionNotice(s,(error?.message||"Motion unavailable")+". Check browser permissions and retry.",true,"Enable motion");}
+    finally{if(active(s)){$("motion").disabled=false;s.motionPending=false;}}
   };
   $("start").onclick=()=>{const s=session;if(!s?.race||s.mode==="host"&&s.offline)return;audioUnlock();s.race.start(now());publish(s);};
   $("again").onclick=()=>{const s=session;if(!s?.race)return;if(s.mode==="host")expireReservations(s,now());s.race.reset({preserveOffline:s.mode==="host"?new Set(s.reservations.keys()):undefined});if(s.mode==="host"){const ids=new Set(s.race.snapshot(now()).players.map(p=>p.id));for(const [token,id] of s.tokens)if(!ids.has(id)){s.tokens.delete(token);s.tokenAttempts.delete(token);}for(const id of s.reservations.keys())if(!ids.has(id))s.reservations.delete(id);for(const rec of [...s.members.values()])if(!ids.has(rec.id))rec.terminate();}publish(s);};
@@ -195,7 +214,7 @@ function boot(){
     initLocal(s,race);
   }
   function qrInvite(s,room){
-    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.11");
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("room",room);url.searchParams.set("v","1.0.12");
     $("invite-link").value=url.href;$("invite-code").value=room;$("qr").textContent="Generating QR…";
     loadQR().then(()=>{
       if(!active(s))return;
